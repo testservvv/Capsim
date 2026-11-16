@@ -562,14 +562,14 @@ Schreiben.
    außerdem der Betragsrest der Rückkette bei angepasster Laufzeit
    (3D |D_r| = 1,19 gegen ≲ 1,10 für die reale Null).
    - **Ruhekapazität und Membranspalt:** mit 50 µm Membranspalt liefert
-     das Modell 69,0 pF bei 60 V (U/U_PI = 0,81; die statische
-     Durchbiegung bringt +11 %) und 61,9 pF bei 0 V. Die Elektrode
-     (Ø 25,4 mm, 363 mm² solide nach Abzug der 108 Senkungen) ist dabei
+     das Modell 69,7 pF bei 60 V (U/U_PI = 0,81; die statische
+     Durchbiegung bringt +11 %) und 62,6 pF bei 0 V. Die Elektrode
+     (Ø 25,5 mm, 367 mm² solide nach Abzug der 108 Senkungen) ist dabei
      aus dem Foto belegt. Genannt werden 50 pF je Seite (Neumann-
      Schaltplan) und ≤ 53 pF an alten K67 (Forenmessungen, meist bei
      0 V; spätere K87 65–75 pF). Streukapazität käme im gemessenen Wert
      noch dazu. Das passt erst zu einem wirksamen Membranspalt von
-     60–65 µm (0 V: 51,8/47,8 pF; Resonanz jeweils für denselben
+     60–65 µm (0 V: 52,3/48,4 pF; Resonanz jeweils für denselben
      Pull-in-Abstand, 1297/1150 Hz).
    - **Membranspalt als Hebel der Null (3D fein, freier Kopf):** in 3D
      verkürzt er die interne Laufzeit kaum (40 µm Zwischenspalt:
@@ -820,7 +820,7 @@ Spalten: 40 µm zwischen den Hälften, ~50 µm Membran–Backplate. Gegenüber
 2-mm-Raster (54 durchgebohrt, Mitte frei; seit Gegenprobe 73 exakt als
 27 + 27 Lochpaare mit Winkel, vorher 13 Kreise nach Konvention, deren
 Senkungen sich schnitten), Elektrode
-25,4 mm, Membran 27,2 mm, Mittenterminierung 1 mm, 5-mm-Aussparung in
+25,5 mm, Membran 27,2 mm, Mittenterminierung 1 mm, 5-mm-Aussparung in
 der Mitte, Spalte 50/40 µm, Hälfte 4,07 mm, Senkung 3,75 mm und — damit
 die Membran bei 60 V nicht kollabiert — 1700 Hz Membranresonanz
 (Annahme: derselbe Pull-in-Abstand wie zuvor). Ergebnis bei 1 kHz
@@ -840,9 +840,9 @@ trägt, ist nicht belegt. 180° bei 125/250/500/1000 Hz: 3D
 −12,4/−15,5/−17,6/−17,5 dB, 2D −13,6/−16,0/−17,2/−16,9 dB (bis
 Gegenprobe 76 −15,1/−19,3/−21,8/−21,1 dB), real (U87 Ai)
 −11/−12/−19/−23 dB; 1 kHz 90/135°: 3D −5,6/−13,7 dB, real
-−6,7/−15,5 dB; 2 kHz Minimum −15,6 dB bei 149° (real −24 dB bei 142°).
+−6,7/−15,5 dB; 2 kHz Minimum −15,5 dB bei 149° (real −24 dB bei 142°).
 Bei 1 kHz fehlen in 3D noch ~5,5 dB Tiefe (s. „Offene Punkte“ 9). Auf
-Achse (3D, fein): 20,8 mV/Pa bei 1 kHz (40 µm: 18,4), bei 9 kHz +5,7 dB
+Achse (3D, fein): 20,7 mV/Pa bei 1 kHz (40 µm: 18,4, noch mit 25,4 mm gerechnet), bei 9 kHz +5,7 dB
 gegen 1 kHz (mit den 13 Kreisen +4,9 dB). Mit eingeschaltetem feinem
 3D-Modell ist dieser Parametersatz die **Voreinstellung beim
 App-Start**.
@@ -3010,7 +3010,7 @@ Gemessen:
 | fehlende Rasterpunkte in der Mitte | 12 / 12 (r = 1,41 und 3,16 mm) | 108 Senkungen, 54 durch |
 | Mittenaussparung Ø | 4,7 / 5,2 mm | 5,0 mm |
 | Mittelloch Ø | ~1,0 mm | Mittenterminierung 1,0 mm (Annahme) |
-| Elektrodenfläche Ø (Nut innen) | 25,8 / 25,1 mm | 25,4 mm |
+| Elektrodenfläche Ø (Nut innen) | 25,8 / 25,1 mm | 25,5 mm |
 | Nut außen Ø | 27,2 / 27,0 mm | Membran 27,2 mm |
 
 **Einbettung.** Das Raster geht als 13 Lochkreise nach Radius ein; je
@@ -3232,9 +3232,9 @@ kollidiert grundsätzlich. Niemand merkte es, weil das Modell
   schließen, Gegenprobe 60), sowie Überstand über den Plattenrand und
   unter den Mittenpfosten. Das Modell rechnet weiter und warnt
   (`UserWarning`). Die App zeigt Überlappungen als Warnung, Überstand
-  als Notiz, beides zweisprachig. Die Voreinstellung zeigt die Notiz:
-  die 8 äußeren Senkungen (R = 12,08 mm) reichen 0,033 mm über die
-  25,4-mm-Elektrode (Foto: 25,1–25,8 mm).
+  als Notiz, beides zweisprachig. Bis zum Nachtrag „Elektrode 25,5 mm“
+  zeigte die Voreinstellung diese Notiz: die 8 äußeren Senkungen
+  (R = 12,08 mm) reichten 0,033 mm über die damalige 25,4-mm-Elektrode.
 - **Debenham:** die Rück-Sacklöcher der einteiligen Platte waren um
   eine halbe Sacklochteilung versetzt (Konvention). Auf Kreisen, die
   Durchgangs- und Sacklöcher teilen, saßen so 9 der 46 konzentrisch auf
@@ -3352,8 +3352,8 @@ Rechnung dauert Millisekunden.
   ändert an der K67 nichts; ein Pfosten von 3 mm Radius ändert 0,35 %.
 - c) **Gegen den 3D-Löser** (feines Gitter, interne Laufzeit bei 100 Hz,
   wo der Querweg die RC-Laufzeit trägt):
-  - 20 µm: 2D/3D 0,999 (`gp76c.zwischen20_2d_zu_3d`, Grenze 1 %);
-  - 40 µm: 2D/3D 1,005;
+  - 20 µm: 2D/3D 0,998 (`gp76c.zwischen20_2d_zu_3d`, Grenze 1 %);
+  - 40 µm: 2D/3D 1,004;
   - gleichverteiltes Bohrbild (u87): 0,967.
   
   Vorher lag 2D 20 % (u87: 25 %) darunter. Der 1D-Pfad kommt auf 0,84
@@ -3457,6 +3457,33 @@ wichen dort um ~1e-14 relativ ab. Gegenprobe 63 f vergleicht sie deshalb
 auf 1e-12 relativ statt bitgleich, Text- und Ganzzahlwerte weiter exakt,
 und Gegenprobe 75 b prüft die Vollständigkeit mit derselben Zuordnung.
 Beide Lockerungen sind mit Zustimmung erfolgt.
+
+### Nachtrag: Elektrode der K67 auf 25,5 mm
+
+Die Voreinstellung und beide experimentellen K67-Projekte hatten eine
+Elektrode von 25,4 mm. Die äußersten Senkungen des Rasters (Lochkreis
+24,166 mm, Ø 1,3 mm) reichen aber bis 25,466 mm. Die 8 äußeren
+Senkungen standen damit 0,033 mm über den Plattenrand, und die App
+zeigte das als Notiz. Jetzt ist die Elektrode 25,5 mm, wie vom Nutzer
+festgelegt; das liegt im Fotobereich 25,1–25,8 mm. Das Raster liegt damit
+ganz auf der Platte, und die Notiz entfällt.
+
+Wirkung (Voreinstellung, 3D fein):
+- Ruhekapazität 68,96 → 69,70 pF bei 60 V (+1,1 %; 0 V 61,9 → 62,6 pF),
+  solide Elektrodenfläche 363 → 367 mm².
+- 1 kHz: 20,80 → 20,70 mV/Pa.
+- Interne Laufzeit 35,58 → 35,61 mm.
+- Richtwirkung von 125 Hz bis 4 kHz auf 0,1 dB gleich; das 2-kHz-Minimum
+  liegt bei −15,5 statt −15,6 dB.
+- In 2D ist die Richtwirkung ebenfalls auf 0,1 dB gleich, die
+  Empfindlichkeit fällt um 0,6 %.
+- Stand-Werte: die drei Verhältnisse aus Gegenprobe 76 c verschieben sich
+  um höchstens 0,11 % (20 µm 2D/3D 0,9989 → 0,9981, 40 µm 1,0053 →
+  1,0042, 1D/3D 0,8436 → 0,8431); bewusst übernommen.
+
+Die Voreinstellung ist neu erzeugt (22 min, 406 3D-Lösungen).
+Gegenprobe 76 b bleibt bei 25,4 mm: Sie prüft den Querweg-Löser an
+einer festen Geometrie, nicht die Voreinstellung.
 
 ## Verlustmechanismen (vollständig erfasst)
 

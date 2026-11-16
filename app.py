@@ -413,7 +413,7 @@ DEFAULTS = {
     "mem_diameter_mm": 27.2,
     "center_post_mm": 1.0,
     "air_gap_um": 50.0,
-    "bp_diameter_mm": 25.4,
+    "bp_diameter_mm": 25.5,
     "bp_thickness_mm": 4.07,
     "center_gap_um": 45.0,
     # 2-mm-Raster der K67 exakt (s. Projektdatei, Gegenprobe 73): je

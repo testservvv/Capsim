@@ -56,14 +56,14 @@
   "art": "stand"
  },
  "gp17.debenham_ohne_freistich": {
-  "wert": 6.684832805788933,
+  "wert": 6.684832805789332,
   "einheit": "",
   "text": "Debenham ohne Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
   "art": "stand"
  },
  "gp17.debenham_verhaeltnis": {
-  "wert": 5.3840969303716175,
+  "wert": 5.384096930366557,
   "einheit": "",
   "text": "Debenham mit Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
@@ -84,7 +84,7 @@
   "art": "stand"
  },
  "gp18.f_h_debenham": {
-  "wert": 3078.512416585521,
+  "wert": 3078.512416579134,
   "einheit": "Hz",
   "text": "interne Resonanz Debenham (Freistich)",
   "test": "tests/test_grundlagen.py::test_gp18_angle_responses_helmholtz_frequenz",
@@ -360,14 +360,14 @@
   "toleranz": 0.15
  },
  "gp38.rms_2d_4134_db": {
-  "wert": 2.0094542254378194,
+  "wert": 2.0094542254357175,
   "einheit": "dB",
   "text": "2D gegen Fig. 6, Amplitude (Prüfling gedämpfter)",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
   "art": "stand"
  },
  "gp38.rms_2d_4134_grad": {
-  "wert": 6.664453907889192,
+  "wert": 6.664453907796805,
   "einheit": "°",
   "text": "2D gegen Fig. 6, Phase",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
@@ -383,7 +383,7 @@
   "toleranz": 0.05
  },
  "gp38.spaltwiderstand_4134_makro": {
-  "wert": -0.2314732932175937,
+  "wert": -0.2314732933946113,
   "einheit": "",
   "text": "R/R(Tab. II) − 1 (Tab. II: Zuckerwars Näherung)",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
@@ -857,21 +857,21 @@
   "art": "stand"
  },
  "gp76c.zwischen20_2d_zu_3d": {
-  "wert": 0.9989369149354828,
+  "wert": 0.9980684831203989,
   "einheit": "",
   "text": "K67-Raster, 20 µm, interne Laufzeit 100 Hz, 2D/3D fein",
   "test": "tests/test_zwischenspalt.py::test_gp76c_kette_gegen_3d",
   "art": "stand"
  },
  "gp76c.zwischen40_1d_zu_3d": {
-  "wert": 0.8435960290853536,
+  "wert": 0.8430651832891868,
   "einheit": "",
   "text": "K67-Raster, 40 µm, interne Laufzeit 100 Hz, 1D/3D fein",
   "test": "tests/test_zwischenspalt.py::test_gp76c_kette_gegen_3d",
   "art": "stand"
  },
  "gp76c.zwischen40_2d_zu_3d": {
-  "wert": 1.0052849108296915,
+  "wert": 1.0041916271453903,
   "einheit": "",
   "text": "K67-Raster, 40 µm, interne Laufzeit 100 Hz, 2D/3D fein",
   "test": "tests/test_zwischenspalt.py::test_gp76c_kette_gegen_3d",
