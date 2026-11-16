@@ -3443,6 +3443,21 @@ SciPy 1.13.1, Streamlit 1.49.0, Plotly 5.20.0, pandas 2.2.2,
 threadpoolctl 3.1.0), bis hier nur von Hand geprüft. Die COMSOL-Referenz
 fehlt dort (fremde Lizenz); Gegenprobe 59 überspringt sich selbst.
 
+**Gleich der erste Lauf fand einen Fehler.** Mit NumPy 2.0.2 auf dem
+GitHub-Rechner fielen 18 der 406 Rasterfrequenzen in der letzten Stelle
+anders aus als dort, wo die Voreinstellung erzeugt wurde (andere
+SIMD-Pfade; lokal und mit aktuellem NumPy auf GitHub bitgleich). Die
+gespeicherten 3D-Lösungen waren über die exakten Frequenzen verschlüsselt.
+Auf so einem Rechner hätte die App diese 18 nicht gefunden und neu
+gerechnet. In der Streamlit Cloud wären das ~3 min, sobald nur die
+Richtfrequenzen geändert werden. Jetzt ordnet `_auf_plan` gespeicherte
+Lösungen den hier gerechneten Planfrequenzen auf 1e-12 relativ zu
+(`_PLAN_REL`; Rasterabstand ~2 %). Die Kennwerte der Voreinstellung
+wichen dort um ~1e-14 relativ ab. Gegenprobe 63 f vergleicht sie deshalb
+auf 1e-12 relativ statt bitgleich, Text- und Ganzzahlwerte weiter exakt,
+und Gegenprobe 75 b prüft die Vollständigkeit mit derselben Zuordnung.
+Beide Lockerungen sind mit Zustimmung erfolgt.
+
 ## Verlustmechanismen (vollständig erfasst)
 
 Neben Zwikker–Kosten-Rohrreibung und Škvor-Spaltfilm rechnet das

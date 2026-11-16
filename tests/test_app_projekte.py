@@ -68,6 +68,26 @@ def _ringe_setzen(A, at, key, val):
     at.session_state[f"{pre}_ring_count"] = len(val)
 
 
+def _abweichung(a, b):
+    """Größte relative Abweichung zweier verschachtelter Werte
+    (dict/list/tuple/Zahl); None, wenn Aufbau, Schlüssel, Typen oder
+    Nicht-Gleitkommawerte (Text, Ganzzahl, Wahrheitswert, None) sich
+    unterscheiden."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a) != set(b):
+            return None
+        teile = [_abweichung(a[k], b[k]) for k in a]
+    elif isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if len(a) != len(b):
+            return None
+        teile = [_abweichung(x, y) for x, y in zip(a, b)]
+    elif isinstance(a, float) and isinstance(b, float):
+        return 0.0 if a == b else abs(a - b) / max(abs(a), abs(b))
+    else:
+        return 0.0 if (type(a) is type(b) and a == b) else None
+    return None if any(t is None for t in teile) else max(teile, default=0.0)
+
+
 def _ss(at, key, sonst=None):
     try:
         return at.session_state[key]
@@ -416,7 +436,13 @@ def test_gp63f_gespeicherte_voreinstellung(app):
         assert abs(neu - alt) <= 1e-6 * abs(alt), (name, neu, alt)
     assert np.allclose(di["patterns"][1000.0]["db"],
                        erg["di"]["patterns"][1000.0]["db"], atol=1e-5)
-    assert A._kennwerte(kapsel) == meta["kennwerte"], "Kennwerte"
+    # Kennwerte: Gleitkommazahlen auf 1e-12 relativ, alles andere exakt
+    # (mit Zustimmung von bitgleich gelockert: auf dem GitHub-Rechner mit
+    # NumPy 2.0.2 weichen sie um ~1e-14 ab, etwa der Pull-in 74.24645646088601
+    # gegen …8841 V — andere SIMD-Pfade; Gegenprobe 75 b)
+    abw = _abweichung(A._kennwerte(kapsel), meta["kennwerte"])
+    assert abw is not None and abw <= A._PLAN_REL, \
+        ("Kennwerte", abw, A._kennwerte(kapsel), meta["kennwerte"])
     # Der Stellvertreter der gespeicherten Kapsel trägt rand_abweichung
     # nicht; die App nimmt dann 0 an (keine Warnung, Gegenprobe 63 i). Das
     # gilt nur, solange die Voreinstellung wirklich unter der Grenze liegt.
@@ -856,8 +882,19 @@ def test_gp75b_3d_parallel_und_gespeicherte_loesungen(app):
         pytest.fail("Gespeicherte Voreinstellung ohne passende 3D-Lösungen "
                     "— neu erzeugen mit `python voreinstellung.py`")
     plan = A._frequenzplan(A.DEFAULTS)
-    assert set(loes) == {float(om) for om in 2.0 * np.pi * plan}, \
+    # Zuordnung zum hier gerechneten Plan auf A._PLAN_REL (1e-12) relativ,
+    # mit Zustimmung statt bitgleich: auf dem GitHub-Rechner mit NumPy
+    # 2.0.2 fielen 18 der 406 Rasterfrequenzen in der letzten Stelle anders
+    # aus, und die App fand diese Lösungen nicht (_auf_plan)
+    assert len(loes) == plan.size and set(A._auf_plan(
+        loes, 2.0 * np.pi * plan)) == {float(om) for om in 2.0 * np.pi * plan}, \
         "die Datei muss den ganzen Frequenzplan tragen"
+    # die Zuordnung selbst: eine Abweichung in der letzten Stelle trifft,
+    # eine von 1e-9 relativ nicht
+    om0 = float(2.0 * np.pi * plan[100])
+    zu = A._auf_plan({np.nextafter(om0, 0.0): 1, om0 * (1 + 1e-9): 2},
+                     2.0 * np.pi * plan)
+    assert zu == {om0: 1, om0 * (1 + 1e-9): 2}, zu
     q = dict(A.DEFAULTS, dir_freqs=sorted(A.DEFAULTS["dir_freqs"]) + [3150])
     q_key = A._ergebnis_schluessel(q)
     with warnings.catch_warnings():

@@ -1573,7 +1573,35 @@ def _voreinstellung_loesungen(cache_key, capsule):
     import voreinstellung
     loes = voreinstellung.laden_loesungen(
         physik, voreinstellung.fingerabdruck(physik, _BAU_FUNKTIONEN))
-    return capsule.loesungen_3d_einsetzen(loes) if loes else 0
+    if not loes:
+        return 0
+    plan = 2.0 * np.pi * _frequenzplan(json.loads(cache_key))
+    return capsule.loesungen_3d_einsetzen(_auf_plan(loes, plan))
+
+
+# Gespeicherte Frequenzen gelten als dieselbe Planfrequenz, wenn sie
+# relativ höchstens so weit abweichen (Rasterabstand ~2 %)
+_PLAN_REL = 1e-12
+
+
+def _auf_plan(loesungen, plan_om):
+    """Gespeicherte 3D-Lösungen {ω: …} auf die HIER gerechneten
+    Planfrequenzen schlüsseln. Dasselbe Raster fällt auf einem anderen
+    Rechner oder mit einer anderen NumPy-Version in der letzten Stelle
+    anders aus (SIMD-Pfade; GitHub-Runner mit NumPy 2.0.2: 18 von 406
+    Frequenzen). Mit exakten Schlüsseln fände die Kapsel diese Lösungen
+    nicht und rechnete sie neu. Zugeordnet wird innerhalb _PLAN_REL; was
+    keiner Planfrequenz entspricht, behält seinen Schlüssel."""
+    plan = np.sort(np.asarray(plan_om, dtype=float))
+    aus = {}
+    for om, e in loesungen.items():
+        om = float(om)
+        k = int(np.searchsorted(plan, om))
+        treffer = [float(plan[j]) for j in (k - 1, k)
+                   if 0 <= j < plan.size
+                   and abs(plan[j] - om) <= _PLAN_REL * abs(om)]
+        aus[treffer[0] if treffer else om] = e
+    return aus
 
 
 def _voreinstellung_einsetzen(cache_key):
