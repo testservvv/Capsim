@@ -11,7 +11,8 @@ Kondensatormikrofonkapsel mit Streamlit-Oberfläche.
 | `app.py` | Streamlit-GUI: Parameter-Seitenleiste, Bode-Plot, Polardiagramm, Projekt speichern/laden (JSON), CSV-Export |
 | `translations.py` | Übersetzungstabelle der GUI (Englisch/Deutsch) |
 | `voreinstellung.py`, `assets/voreinstellung.json` | Gespeicherte Ergebnisse und Kennwerte der App-Voreinstellung (feines 3D, ~1,5 h Rechenzeit) mit Fingerabdruck; `python voreinstellung.py` erzeugt sie neu (Gegenprobe 63 f) |
-| `tests/` | Die Gegenproben (pytest), thematisch gruppiert; `basis.py` hält die gemeinsamen Referenzkapseln und Messdaten, `conftest.py` die Fixtures, `stand.py` und `basis_werte.json` die Stand-Werte und Sperrklinken, `stokes_zelle.py` und `stokes_eben.py` die Referenzlöser der Spalt-Mündung (Gegenprobe 67), `potential3d.py` den 3D-Gegenlöser für den Front-Rück-Weg nicht achsensymmetrischer Montagen (Offene Punkte 9) |
+| `tests/` | Die Gegenproben (pytest), thematisch gruppiert; `basis.py` hält die gemeinsamen Referenzkapseln und Messdaten, `conftest.py` die Fixtures, `stand.py` und `basis_werte.json` die Stand-Werte und Sperrklinken, `stokes_zelle.py` und `stokes_eben.py` die Referenzlöser der Spalt-Mündung (Gegenprobe 67), `potential3d.py` den 3D-Gegenlöser für den Front-Rück-Weg nicht achsensymmetrischer Montagen (Offene Punkte 9), `querweg_fd.py` den Differenzenlöser für den Querweg im Zwischenspalt (Gegenprobe 76) |
+| `.github/workflows/gegenproben.yml` | Testlauf bei jedem Push: alle Gegenproben mit den neuesten Versionen, die App-Proben mit den Mindestversionen aus `requirements.txt` |
 
 ## Sprache / Language
 
@@ -192,11 +193,13 @@ der axialen Körperbeugung) und **intern** (Phasensteigung der
 Netzwerk-Rückübertragung D_r), beide als Phase bei 1 kHz ausgewertet,
 samt Verhältnis intern/extern. Deutung (Gegenprobe 17, numerisch
 verifiziert): **≈ 1** — angepasst, tiefste Auslöschung bei 180°
-(opti.json: 1,00; K67 nominal: 1,05); **< 1** — interne Laufzeit zu
-kurz, das Pattern-Minimum wandert vor 180° (K103-Demo: 0,42, Minimum
-bei 114°); **> 1** — zu lang, das Minimum bleibt bei 180° gepinnt,
-wird aber flacher (cardiodtest 45-µm-Spacer: 1,32; Debenham-Beispiel:
-3,52, s. „Offene Punkte" 6). Die interne Laufzeit ist
+(opti.json: 0,99; cardiodtest.json: 1,07); **< 1** — interne Laufzeit
+zu kurz, das Pattern-Minimum wandert vor 180° (K103-Demo: 0,90, Minimum
+bei 153°); **> 1** — zu lang, das Minimum bleibt bei 180° gepinnt,
+wird aber flacher (K67 nominal: 1,46; Debenham-Beispiel: 3,52, s.
+„Offene Punkte" 6). Stand Gegenprobe 76: seither kommt der Querweg im
+K67-Zwischenspalt aus den Kernlagen, und der K103-Spacer trägt je Seite
+die volle Škvor-Zelle. Die interne Laufzeit ist
 frequenzabhängig (RC-Phasenschieber mit Filmträgheit, kein reines
 Laufzeitglied) — der Klassen-Methode `delay_diagnostics(f_probe_hz=…)`
 kann eine andere Sondenfrequenz übergeben werden.
@@ -497,11 +500,17 @@ Schreiben.
      40 µm gibt allein 33,4 mm; dazu das Laden der reinen Sacklöcher über
      den Frontfilm (~3,4 mm), die Spalt-Mündungen (4,5 mm, 3D) und der
      Rückfilm (~1 mm) — das Modell ist in sich stimmig.
-   - **Zwischenspalt-Film gegengerechnet:** das unendliche Schachbrett
-     aus Quellen und Senken im 2-mm-Raster gibt (1/πK)·[ln(p/a) − 0,617]
-     je Kernpaar; die zwei Škvor-Halbzellen des 2D-Modells liegen 19 %
-     darunter, korrigiert träfe 2D den 3D-Löser (27,5 gegen 27,2 mm bei
-     65/50 µm).
+   - **Zwischenspalt-Film gegengerechnet, seit Gegenprobe 76 auch in
+     1D/2D:** das unendliche Schachbrett aus Quellen und Senken im
+     2-mm-Raster gibt (1/πK)·[ln(p/a) − 0,6174] je Kernpaar (Ewald-Summe);
+     die endliche Platte (dichter Rand, Mitte frei) liegt 9 % darüber.
+     Die Škvor-Zellen des 2D-Modells lagen 26 % darunter, die halben des
+     1D-Pfads 63 %. Jetzt rechnen beide den Querweg aus denselben
+     Kernlagen wie der 3D-Löser und treffen ihn im Tiefton auf 0,5 %
+     (2D, 40 µm; vorher 20 % darunter). Bei 1 kHz liegt 2D 3–9 % über 3D:
+     die Formanpassung der Membranen (unten) kann nur 3D. Die übrigen
+     2D-Zahlen dieses Punkts stammen von vor Gegenprobe 76; die 3D-Zahlen
+     gelten unverändert.
    - **Trägheit fehlt nicht:** Film (exakte Stokes-Lösung in K(ω)),
      Senkungsleitungen, Kerne, Mündungsmassen und Membranen sind
      enthalten und senken |D_r| schon von 1,27 auf 1,21; selbst die
@@ -539,7 +548,9 @@ Schreiben.
      gar nicht. Für −23 dB bräuchte es |D_r| ≲ 1,10 bei ~37°.
      Die bisherige K67 (−21,7 dB, `gp30.k67_180grad`) traf nur, weil
      interne (21,5 mm) und äußere Laufzeit (Kugel 18,5 mm) beide zu kurz
-     waren: bei ~20° ist der Betragsfehler klein. Mit dem freien Kopf
+     waren: bei ~20° ist der Betragsfehler klein. (Seit Gegenprobe 76
+     rechnet 2D den Querweg im Zwischenspalt aus den Kernlagen: intern
+     26,7 mm, −14,3 dB; der 3D-Löser 25,8 mm, −14,8 dB.) Mit dem freien Kopf
      gäbe dieselbe Geometrie −11,9 dB. Unabhängiger Hinweis auf die zu
      lange interne Laufzeit: das 2-kHz-Minimum liegt real bei 142°, im
      Projekt bei 156°, mit angepasster Laufzeit bei 148° (Zwischenspalt
@@ -620,8 +631,16 @@ Schreiben.
   Lochflächenanteil). Die Stufenbohrung trägt sie wie den Zellterm in
   beiden Zweigen der Senkung. Über h/a = 2 geklemmt. Im
   K67-Zwischenspalt legt 1D/2D sie je Loch in Serie und setzt damit
-  versetzte Kerne voraus (wie schon die Škvor-Halbzelle); fluchtende
-  Kerne kann nur der 3D-Löser, der sie auf die Filmflächen legt.
+  versetzte Kerne voraus; fluchtende Kerne kann nur der 3D-Löser, der
+  sie auf die Filmflächen legt.
+- **Querweg im Zwischenspalt (Gegenprobe 76):** 1D/2D rechnen ihn aus
+  den Kernlagen, statisch (Laplace im Film, Punktquellen; Fehler
+  O((a/d)²), K67 0,44 %) mit gleichem Druck an allen Kernen einer Hälfte,
+  wie am Kettenknoten; die Frequenz geht über den Filmleitwert K_f(ω)
+  ein. Überlappende Kerne beider Hälften gelten als sich berührend
+  (obere Schranke, Warnung); über 2000 Kerne gilt die Škvor-Zelle
+  (Warnung). Der K103-Spacer trägt je Seite die volle Škvor-Zelle, weil
+  die Lage der Rückplattenlöcher unbekannt ist.
 - **Elektrode und Einmodenbild (Gegenprobe 68):** die Kette wandelt die
   Modenamplitude mit Θ in Spannung; im 3D-Feld sieht die Spannung die
   Auslenkung nur über der Elektrode, die über den Löchern fehlt. Unter
@@ -658,9 +677,12 @@ Messungen der realen Kapsel.
 - **K67-Kernlage (Gegenprobe 22e):** bestimmt die Tiefe der
   Auslöschung: global 9°/10,5°/12° verdreht −23,2/−25,0/−22,6 dB bei
   180° und 1 kHz (`gp22e.ausloeschung_9grad`, `…_12grad`), vollständig
-  versetzt −14,6 dB, das 2D-Modell −21,7 dB. Seit der Spalt-Mündung im
-  Zwischenspalt (Gegenprobe 70) ist die Abhängigkeit flacher (vorher
-  9°/12° −20,4/−31,0 dB, 2D −26,4 dB). *Seit Gegenprobe 71 aus einem Foto
+  versetzt −14,6 dB. Seit der Spalt-Mündung im Zwischenspalt (Gegenprobe
+  70) ist die Abhängigkeit flacher (vorher 9°/12° −20,4/−31,0 dB). Das
+  2D-Modell kannte die Kernlage bis Gegenprobe 76 gar nicht (−21,7 dB,
+  vorher −26,4 dB); seither rechnet es den Querweg aus denselben
+  Kernlagen: versetzt −14,3 dB, überlappende Kerne als sich berührend
+  (obere Schranke, mit Warnung). *Seit Gegenprobe 71 aus einem Foto
   bekannt:* quadratisches 2-mm-Raster mit Schachbrett-Durchbohrung, die
   zweite Hälfte um 90° verdreht — kein Kern fluchtet, jeder sieht den
   nächsten Kern der Gegenseite 2 mm entfernt. Das ist der vollständig
@@ -670,8 +692,12 @@ Messungen der realen Kapsel.
   Punkte“ 9).
 - **Debenham-Mündungsfasen:** s. Punkt 6 oben.
 - **K103:** die inneren Maße sind nicht veröffentlicht; die Demo ist
-  eine Vorlage zum Abstimmen und zurzeit keine Niere (Laufzeitverhältnis
-  0,42, Minimum bei 114°).
+  eine Vorlage zum Abstimmen. Seit der Spacer je Seite die volle
+  Škvor-Zelle trägt (Gegenprobe 76; vorher die halbe) ist sie fast eine
+  Niere: Laufzeitverhältnis 0,90 (vorher 0,52), Minimum bei 153°,
+  180° −21,7 dB bei 1 kHz (1D). Wie die Löcher von Backplate und
+  Rückplatte zueinander liegen, ist unbekannt; die volle Zelle ist der
+  Querweg bei unkorrelierter Lage.
 
 ### Werkzeug
 
@@ -685,9 +711,10 @@ Messungen der realen Kapsel.
   zweisprachig (`ParameterFehler`); seine Warnungen (`UserWarning`)
   bleiben deutsch. Die App zeigt deren Inhalt mit eigenen, zweisprachigen
   Texten: Homogenisierung und Lochkreis-Grenze, BEM-Rückeinlass,
-  3D-Gitter, seit Gegenprobe 63 i die biegesteife Folie und seit
+  3D-Gitter, seit Gegenprobe 63 i die biegesteife Folie, seit
   Gegenprobe 73 die Lochlage (Überlappung als Warnung, Überstand über
-  Plattenrand oder Pfosten als Notiz). Nicht
+  Plattenrand oder Pfosten als Notiz) und seit Paket 3 fluchtende Kerne
+  im Zwischenspalt (76) und Lochkreise ohne Makroelement (77). Nicht
   gezeigt wird der Zusatz „body_length passt nicht dazu“ der
   BEM-Warnung.
 - **Aus dem App-Audit (2191 Zufalls- und Grenzwertfälle durch alle
@@ -697,27 +724,19 @@ Messungen der realen Kapsel.
   Plausibilität der Lochgeometrie samt exaktem K67-Raster (73), BEM-
   Außenfeld je Kontur statt je Kapsel (74), 3D-Lösungen je Frequenz in
   der gespeicherten Voreinstellung und über Sitzungen, Frequenzen
-  parallel in Prozessen (75). Offen:
-  - **Feines 3D live in der Cloud:** ~10–13 s je Frequenz ohne
-    Zeitschätzung oder Rückfrage vor dem Start; parallel rechnet die
-    App nur, wo Kerne und Speicher reichen (lokal, nicht in der
-    Streamlit Cloud).
+  parallel in Prozessen (75). In Paket 3: Rückfall des Lochkreis-
+  Makroelements gemeldet (77), Zeitschätzung und Rückfrage vor langen
+  3D-Rechnungen (78), Testlauf bei jedem Push samt Mindestversionen
+  (`.github/workflows/gegenproben.yml`). Offen:
   - **Ergebnisse der 1D/2D-Rechnungen nur in der Browser-Sitzung:** ein
     Neuladen der Seite rechnet sie neu (Sekunden). Die teuren 3D-
     Lösungen überstehen es seit Gegenprobe 75 im Serverprozess.
-  - **Gaußband-Rückfall ohne Meldung:** reicht eine Mündung unter den
-    Mittenpfosten oder sitzt dort ein Mittelloch, rechnet das 2D-Feld
-    die Lochkreise ohne Makroelement (`_fld_band_note`). Die Lochlage
-    meldet den Pfosten-Überstand jetzt (Gegenprobe 73), den Rückfall
-    selbst nennt die App nicht.
   - **Rückversatz bei 'dual'** (zwei getrennte Backplates): die zweite
     Platte ist kreisweise um eine halbe Teilung verdreht (Konvention,
     ohne direkte Kopplung der Filme); Überlappungen dort meldet die
     Lochlage.
-  - **Mindestversionen** (`requirements.txt`) sind von Hand geprüft
-    (alle App-Proben mit NumPy 2.0.2, SciPy 1.13.1, Streamlit 1.49.0,
-    Plotly 5.20.0, pandas 2.2.2), aber nicht Teil des Testlaufs.
-- Kein automatischer Testlauf bei jedem Push (kein GitHub-Workflow).
+  - **3D in der Streamlit Cloud** bleibt langsam (~10–13 s je Frequenz
+    fein, ein Prozess); die App sagt es jetzt vorher an (Gegenprobe 78).
 - Laufzeit: die BEM-Proben 41, 43, 44, 26 und 21 brauchen etwa 117 der
   316 s Rechenzeit; Gegenprobe 41 allein (54 s) ist die Untergrenze des
   parallelen Laufs. Eine wiederverwendete BEM-Körperlösung (wie beim
@@ -758,14 +777,18 @@ die Membranen und definieren die ehrliche externe Distanz
 **2D-Feldmodell** (`squeeze_2d = true`) und dem vermessenen
 Kapselkopf-Durchmesser als Beugungskörper. Ergebnis mit den nominellen
 inneren Maßen: Ruhekapazität C₀ = 50,0 pF (trifft den nachgemessenen
-Wert), Niere **−5,5/−13,4/−21,7 dB @ 90/135/180° (1 kHz)**, Minimum bei
-180° von 250 Hz bis 2 kHz, glatter Präsenzpeak +5,2 dB @ 13,5 kHz (gegen
-1 kHz, roh), Empfindlichkeit 19,1 mV/Pa. Bis Gegenprobe 69 waren es
-−5,9/−15,0/−26,4 dB — praktisch die publizierten U87-Werte
-(−6/−17/−26 dB) — und 19,9 mV/Pa; seither trägt auch die Mündung der
-Kerne in den Zwischenspalt ihre Umlenkung (Gegenprobe 70). Wie tief die
-Niere der realen Kapsel ist, hängt an der nicht dokumentierten Lage der
-Kerne (s. „Geometriefragen“). **Wichtig für Datenblatt-Vergleiche:** das
+Wert), Niere **−4,7/−10,2/−14,3 dB @ 90/135/180° (1 kHz)**, Minimum bei
+180° von 125 Hz bis 4 kHz, glatter Präsenzpeak +6,1 dB @ 13,3 kHz (gegen
+1 kHz, roh), Empfindlichkeit 17,4 mV/Pa. Die interne Laufzeit ist
+1,46-mal zu lang (26,7 gegen 18,3 mm; der 3D-Löser 25,8 mm, 180°
+−14,8 dB). Bis Gegenprobe 69 waren es −5,9/−15,0/−26,4 dB — praktisch
+die publizierten U87-Werte (−6/−17/−26 dB) — und 19,9 mV/Pa; seither
+trägt auch die Mündung der Kerne in den Zwischenspalt ihre Umlenkung
+(Gegenprobe 70, −21,7 dB, 19,1 mV/Pa), und seit Gegenprobe 76 kommt der
+Querweg im Zwischenspalt aus den Kernlagen statt aus der 26 % zu kurzen
+Škvor-Zelle. Die alte Tiefe hielt also nur, weil zwei Fehler sich
+aufhoben. Wie tief die Niere der realen Kapsel ist, hängt an Maßen, die
+niemand dokumentiert hat (s. „Offene Punkte“ 9). **Wichtig für Datenblatt-Vergleiche:** das
 Modell rechnet die **nackte Kapsel**. Die K67 ist bewusst hell ausgelegt
 („Pre-Emphasis"), und die U87-Elektronik nimmt das über Gegenkopplung
 wieder heraus („De-Emphasis"); dazu kommt der nicht modellierte Korb.
@@ -777,15 +800,16 @@ das Minimum in den Mitten knapp vor 180°, ~160°.)
 
 `examples/cardiodtest.json` — identisch zum nominellen K67-Datensatz
 bis auf **ein einziges Maß**: den Spacer zwischen den Elektrodenhälften
-(45 statt 50 µm — das am wenigsten sicher verifizierte innere Maß,
-plausibel 40–65 µm). Gedacht war er, um die Null auf 180° zu pinnen;
-das tut seit Gegenprobe 30 schon die nominelle K67 (Laufzeitverhältnis
-1,05). Der engere Spacer verzögert jetzt über (1,32): die Null bleibt
-bei 180°, wird aber flacher (−15,6/−17,0/−17,1/−15,6 dB @
-250/500/1k/2k, 90° = −5,1 dB, C₀ = 50,0 pF, 18,1 mV/Pa). Die Datei
-zeigt damit die Über-Verzögerung; die Niere entsteht auch hier
-vollständig aus den akustischen Parametern (s. Abschnitt
-„Nierenbildung").
+(58 statt 50 µm — das am wenigsten sicher verifizierte innere Maß,
+plausibel 40–65 µm). 58 µm ist der weiteste Spacer, mit dem die Null von
+100 Hz bis 4 kHz auf 180° sitzt (Laufzeitverhältnis 1,07 bei 1 kHz; mit
+59 µm rutscht sie bei 500 Hz auf 175°): 180° −13,3/−21,5/−32,1/−25,4/
+−17,4/−12,0 dB @ 100/250/500/1k/2k/4k Hz, 90° = −5,9 dB, C₀ = 50,0 pF,
+20,0 mV/Pa. Bis Gegenprobe 76 standen hier 45 µm — abgestimmt mit der
+Škvor-Zelle, die den Querweg im Zwischenspalt 26 % zu kurz rechnete; mit
+dem Querweg aus den Kernlagen gäben 45 µm nur noch −10 dB. Die Niere
+entsteht auch hier vollständig aus den akustischen Parametern (s.
+Abschnitt „Nierenbildung").
 
 `examples/k67_experimentell_bohrbild.json` — **experimentell**: die K67
 mit dem realen Bohrbild, der Randnut und der Mittenaussparung, vermessen
@@ -801,9 +825,10 @@ der Mitte, Spalte 50/40 µm, Hälfte 4,07 mm, Senkung 3,75 mm und — damit
 die Membran bei 60 V nicht kollabiert — 1700 Hz Membranresonanz
 (Annahme: derselbe Pull-in-Abstand wie zuvor). Ergebnis bei 1 kHz
 (90/135/180°): 3D −2,9/−5,3/−6,4 dB (feines Gitter, Kugel als
-Außenweg), mit dem freien Kopf −4,5/−9,9/−12,4 dB; 2D −3,2/−6,1/
-−7,6 dB — s. „Offene Punkte“ 9. Voreingestellt ist 2D; den Referenzwert liefert
-das 3D-Feldmodell (in der App ~6 min bei 100 Punkten).
+Außenweg), mit dem freien Kopf −4,5/−9,9/−12,4 dB; 2D −2,8/−5,0/
+−6,0 dB (bis Gegenprobe 76 −3,2/−6,1/−7,6 dB) — s. „Offene Punkte“ 9.
+Voreingestellt ist 2D; den Referenzwert liefert das 3D-Feldmodell (in
+der App ~6 min bei 100 Punkten).
 
 `examples/k67_experimentell_zwischenspalt45.json` — **Variante mit
 Anpassung, kein Messwert**: wie oben, aber wirksamer Zwischenspalt
@@ -812,7 +837,8 @@ ohne Körper). Damit trifft die interne Laufzeit den Außenweg (3D 35,6
 gegen 35,0 mm; mit den 13 Kreisen nach Konvention 35,1). Ob die Hälften
 wirklich so weit auseinander stehen oder eine andere Größe die ~20 %
 trägt, ist nicht belegt. 180° bei 125/250/500/1000 Hz: 3D
-−12,4/−15,5/−17,6/−17,5 dB, 2D −15,1/−19,3/−21,8/−21,1 dB, real (U87 Ai)
+−12,4/−15,5/−17,6/−17,5 dB, 2D −13,6/−16,0/−17,2/−16,9 dB (bis
+Gegenprobe 76 −15,1/−19,3/−21,8/−21,1 dB), real (U87 Ai)
 −11/−12/−19/−23 dB; 1 kHz 90/135°: 3D −5,6/−13,7 dB, real
 −6,7/−15,5 dB; 2 kHz Minimum −15,6 dB bei 149° (real −24 dB bei 142°).
 Bei 1 kHz fehlen in 3D noch ~5,5 dB Tiefe (s. „Offene Punkte“ 9). Auf
@@ -901,7 +927,8 @@ Mit beiden Korrekturen ist die Nullstelle bei 180° **unabhängig von
 Membranresonanz und Polarisationsspannung** (im Testlauf verankert), und
 die nominelle K67 erreicht die publizierte Tiefe (−26 dB @ 180°/1 kHz)
 ohne jede Kalibrierung (bis Gegenprobe 69; mit der Spalt-Mündung im
-Zwischenspalt −21,7 dB, s. Gegenprobe 70). Der aktive Membrandurchmesser (26 mm) und der
+Zwischenspalt −21,7 dB, s. Gegenprobe 70; mit dem Querweg aus den
+Kernlagen −14,3 dB, s. Gegenprobe 76). Der aktive Membrandurchmesser (26 mm) und der
 Außendurchmesser inklusive Klemmring (34 mm K67 / 32 mm Debenham)
 bleiben getrennte Größen: `membrane_diameter` bzw.
 `body_diameter` + `clamp_ring_width`.
@@ -1213,6 +1240,12 @@ Tiefe ist seither ein Stand-Wert (`gp30.k67_180grad`) statt
 und hielt nur, solange die Umlenkung im Zwischenspalt fehlte. Wie tief
 die reale Kapsel auslöscht, hängt an der nicht dokumentierten Kernlage
 (Gegenprobe 22e).
+
+*Nachtrag Gegenprobe 76:* mit dem Querweg im Zwischenspalt aus den
+Kernlagen (vorher 26 % zu kurz) liegt die K67 bei −4,7/−10,2/−14,3 dB
+und 17,4 mV/Pa, der 3D-Löser bei −14,8 dB und 16,5 mV/Pa. Auch die
+Empfindlichkeit ist seither ein Stand-Wert (`gp30.k67_empfindlichkeit`
+statt 18–22 mV/Pa; Entscheidung des Projekts).
 
 **Drei Gegenproben mussten angepasst werden** (17a, 17c, 24) — alle drei
 kodierten abgelesene Werte des alten Simulationszustands, keine
@@ -3276,6 +3309,139 @@ weiteren Richtfrequenz alles neu (~85 min). Neu:
   einem Faden: gegen vier Fäden ~1e-8 relativ (Gegenprobe 63 f). Ein
   Abbruch (neue Eingabe) wartet nicht auf die restlichen Aufträge.
   Fertige Lösungen bleiben in der Kapsel.
+
+### Querweg im Zwischenspalt aus den Kernlagen (Gegenprobe 76)
+
+**Was falsch war.** Im membranlosen Zwischenspalt der K67 strömt die
+Luft von den Kernen der vorderen Hälfte zu denen der hinteren. Die
+1D/2D-Kette rechnete diesen Querweg als Škvor-Zelle: je Hälfte der
+Widerstand vom Kern zum Mitteldruck, als läge die Gegenseite dort, wo das
+Feld der Kerne gerade sein Mittel hat. Versetzte Kerne liegen aber am
+TIEFSTEN Punkt dieses Felds — an der K67 jeder Kern 2 mm vor vier
+Kernen der Gegenseite. Gegen den Querweg aus den Kernlagen lag das
+2D-Modell 26 % zu tief; der 1D-Pfad rechnete sogar nur halbe Zellen
+(zusammen eine statt zwei, 63 % zu tief). Die frühere Abschätzung
+„19 %“ (Offene Punkte 9) galt dem unendlichen Schachbrett; die endliche
+Platte mit dichtem Rand und freier Mitte liegt 9 % darüber.
+
+**Verfahren** (`_zwischenspalt_querweg`, `_zwischenspalt_zellen`):
+statischer Reynolds-Film auf dem Kreisring zwischen Pfosten und
+Plattenrand, beide dicht wie im 3D-Löser. Je Kern eine Quelle mit der
+Neumann-Funktion der Kreisscheibe, G = −[ln|z − ζ| + ln|R² − ζ̄z|]/2π;
+den dichten Pfosten erfüllt eine Laurent-Reihe Mode für Mode. Alle Kerne
+einer Hälfte liegen auf gleichem Druck wie am Kettenknoten, und die
+Bedingung gilt für das Mittel über den Kernrand. Für die Felder der
+anderen Kerne ist das nach dem Mittelwertsatz exakt der Wert in der
+Kernmitte. Die Kette erhält je Hälfte die Engstelle vom Kern zum
+Flächenmittel des Drucks, an dem die Nachgiebigkeit des
+Schichtvolumens hängt. Kernlagen wie im 3D-Löser (Rückhälfte
+kreisweise oder global um `half_rotation_deg` verdreht). Die Frequenz
+geht über den Filmleitwert K_f(ω) ein (2D) bzw. über dieselbe
+Frequenzkorrektur wie im Membranspalt (1D). Die K67 hat 108 Kerne, die
+Rechnung dauert Millisekunden.
+
+**Geprüft:**
+- a) **Grenzfall unendliches Schachbrett:** die Ewald-Summe gibt
+  (Q/πK)·[ln(p/a) − 0,61739] je Kernpaar, unabhängig von der Aufteilung.
+  In der Mitte eines Rasters mit 1793 Kernen trifft der Kernfluss sie
+  auf 10⁻¹³ (Grenze 10⁻⁴).
+- b) **Unabhängiger Differenzenlöser** (`tests/querweg_fd.py`,
+  kartesisch, Kernränder nach Shortley–Weller): am K67-Raster 0,44 %
+  (`gp76b.fd_zu_modell`), mit halbem Kern 0,01 %. Der Rest ist die
+  Verteilung des Drucks längs des Kernrands, O((a/d)²). Der Pfosten
+  ändert an der K67 nichts; ein Pfosten von 3 mm Radius ändert 0,35 %.
+- c) **Gegen den 3D-Löser** (feines Gitter, interne Laufzeit bei 100 Hz,
+  wo der Querweg die RC-Laufzeit trägt):
+  - 20 µm: 2D/3D 0,999 (`gp76c.zwischen20_2d_zu_3d`, Grenze 1 %);
+  - 40 µm: 2D/3D 1,005;
+  - gleichverteiltes Bohrbild (u87): 0,967.
+  
+  Vorher lag 2D 20 % (u87: 25 %) darunter. Der 1D-Pfad kommt auf 0,84
+  (`gp76c.zwischen40_1d_zu_3d`; vorher bei 1 kHz 0,46). Bei 1 kHz liegt
+  2D 3–9 % über 3D: die Formanpassung der Membranen kann nur 3D (s.
+  Modellgrenzen).
+- d) **K103-Spacer:** die Lage der Rückplattenlöcher ist unbekannt.
+  Statt der halben Zelle je Seite steht jetzt die volle, der Querweg bei
+  unkorrelierter Lage auf gleichmäßigen Zellen. Die Lagerechnung mit 40
+  Zufallslagen der 60 Rückplattenlöcher liegt im Mittel das 1,31-Fache
+  darüber (`gp76d.spacer_zufall_zu_zelle`, mindestens 1,16-fach). Die
+  halbe Zelle unterschreitet jede dieser Zufallslagen.
+- e) **Meldungen:** überlappende Kerne beider Hälften (etwa
+  `half_rotation_deg = 0`) rechnet 1D/2D als sich berührend, eine obere
+  Schranke, und warnt. Bei mehr als 2000 Kernen gilt die Škvor-Zelle,
+  ebenfalls mit Warnung. Im 3D-Löser bleibt beides still, weil er den
+  Film selbst auflöst. Die App zeigt beides zweisprachig.
+
+**Wirkung** (2D, 1 kHz):
+
+| Fall | vorher | jetzt | 3D |
+|---|---|---|---|
+| K67 nominal, 180° | −21,7 dB | −14,3 dB | −14,8 dB (fein) |
+| K67 nominal, Empfindlichkeit | 19,1 mV/Pa | 17,4 mV/Pa | 16,5 mV/Pa |
+| K67 nominal, Laufzeitverhältnis | 1,175 | 1,458 | |
+| K67-Raster 40 µm, interne Laufzeit | 40,1 mm | 46,4 mm | 43,3 mm (fein) |
+| K67-Raster 45 µm, 180° (freier Kopf) | −21,1 dB | −16,9 dB | −17,5 dB (fein) |
+| K103-Demo (1D), Laufzeitverhältnis | 0,52 | 0,90 | |
+
+Dazu im Bericht: Empfindlichkeit 3D/2D an der K67 −1,30 → −0,46 dB
+(`gp22e.empf_3d_zu_2d`), |3D/2D| des Volumens mit und ohne Pfosten
+0,968–0,983 → 0,989–0,995 (Gegenprobe 47), interne Resonanz der K67
+3188 → 3020 Hz (`gp18.f_h_k67`), Präsenzanhebung der K67 +5,2 →
++6,1 dB (`gp06.praesenzanhebung`), K103: |D_r(3D) − D_r(2D)| 0,0016 →
+0,0017 (`gp23d.delta_d_r`). Einmembran-Kapseln ohne Spacer ändern sich
+nicht.
+
+**Bewusst geändert (Entscheidung des Projekts):** Zwei Grenzen der alten
+K67-Testgeometrie (gleichverteilt 120/60, 65 µm) sind jetzt Stand-Werte:
+Gegenprobe 6 (180° < −18 dB) und Gegenprobe 30 (18–22 mV/Pa). Beide
+hielten nur mit dem zu kurzen Querweg; der 3D-Löser hat sie für dieselbe
+Geometrie nie erfüllt (−14,8 dB, 16,5 mV/Pa). Pflicht bleibt die echte
+Niere mit Minimum bei 180°.
+
+**Beispiele:** `cardiodtest.json` und `opti.json` waren über ihren Spacer
+auf die alte Kette abgestimmt. Ihre Laufzeit war jetzt 1,80- bzw.
+1,42-mal zu lang (−10 bzw. −14 dB bei 1 kHz). Neu abgestimmt ist nur
+der Spacer, ihr dokumentierter Stellwert: cardiodtest 45 → 58 µm, opti
+28,5 → 33 µm. Die Kommentare von `u87_k67_projekt`, beiden
+K67-Experimenten und der K103-Demo nennen die neuen Werte.
+
+### Lochkreise ohne Makroelement gemeldet (Gegenprobe 77)
+
+Sitzt ein Mittelloch auf dem Pfosten, gibt es mehrere Mittellöcher, oder
+reicht ein Lochkreis unter den Pfosten, kann das 2D-Feld das exakte
+Lochkreis-Makroelement nicht aufbauen. Es rechnet die Kreise dann als
+Gaußband mit Škvor-Zelle wie bis Gegenprobe 59. Bei großen Löchern
+überschätzte das den Filmwiderstand um bis zu 60 % (B&K 4134). Der
+Grund stand bis hier nur intern in `_fld_band_note`. Jetzt setzt das
+Modell `band_rueckfall` (Code des Grunds) und warnt, und die App zeigt
+den Grund zweisprachig mit dem Rat, den 3D-Löser zu nehmen. Geprüft:
+Mittelloch auf dem Pfosten und Lochkreis unter dem Pfosten melden,
+derselbe Lochkreis ohne Pfosten nicht, und 1D ist nicht betroffen.
+
+### Zeitschätzung vor 3D-Rechnungen (Gegenprobe 78)
+
+Feines 3D lief bis hier ohne Ansage los, in der Streamlit Cloud ~10 s je
+Frequenz, mit 400 Punkten über eine Stunde. Jetzt rechnet die App vor
+einer 3D-Rechnung EINE fehlende Frequenz (1 kHz) und misst sie. Die
+Lösung bleibt in der Kapsel, die gemessene Zeit auch, ein neuer Lauf
+misst also nicht noch einmal. Den Rest schätzt sie über die Prozesse,
+die die Vorrechnung nehmen würde (Gegenprobe 75). Liegt die Schätzung
+über `_RUECKFRAGE_3D_S` (60 s), zeigt die App die Zahl der fehlenden
+Frequenzen, die gemessene Zeit je Frequenz und die Gesamtdauer. Sie
+nennt, was es verkürzt, und rechnet erst auf Knopfdruck. Während der
+Rechnung zeigt der Fortschrittsbalken die Restzeit. Geprüft: die
+Schätzung zählt richtig und misst nur einmal; feines 3D mit 400
+Punkten (Debenham) zeigt Schätzung und Knopf, aber keine Ergebnisse.
+
+### Testlauf bei jedem Push
+
+`.github/workflows/gegenproben.yml` rechnet bei jedem Push und Pull
+Request alle Gegenproben mit den neuesten Versionen (`python
+microphone_capsule.py`, parallel). Ein zweiter Lauf rechnet die
+App-Proben mit den Untergrenzen aus `requirements.txt` (NumPy 2.0.2,
+SciPy 1.13.1, Streamlit 1.49.0, Plotly 5.20.0, pandas 2.2.2,
+threadpoolctl 3.1.0), bis hier nur von Hand geprüft. Die COMSOL-Referenz
+fehlt dort (fremde Lizenz); Gegenprobe 59 überspringt sich selbst.
 
 ## Verlustmechanismen (vollständig erfasst)
 

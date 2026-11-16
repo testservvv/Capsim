@@ -1,0 +1,57 @@
+# Gegenproben bei jedem Push und jedem Pull Request.
+#
+# aktuell:          alle Gegenproben mit den neuesten Versionen aus
+#                   requirements.txt, parallel über die Kerne des Runners
+#                   (wie `python microphone_capsule.py` lokal). Die COMSOL-
+#                   Referenz (tests/extern/, fremde Lizenz) fehlt hier;
+#                   Gegenprobe 59 überspringt sich dann selbst.
+# mindestversionen: die App-Proben (tests/test_app_projekte.py) mit den
+#                   Untergrenzen aus requirements.txt — bis hier nur von Hand
+#                   geprüft.
+name: Gegenproben
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: gegenproben-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  aktuell:
+    name: Alle Gegenproben (aktuelle Versionen)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Abhängigkeiten
+        run: pip install -r requirements-dev.txt
+      - name: Gegenproben
+        run: python microphone_capsule.py
+
+  mindestversionen:
+    name: App-Proben mit den Mindestversionen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Abhängigkeiten (Untergrenzen aus requirements.txt)
+        run: >-
+          pip install numpy==2.0.2 scipy==1.13.1 streamlit==1.49.0
+          plotly==5.20.0 pandas==2.2.2 threadpoolctl==3.1.0
+          "pytest>=8" "pytest-xdist>=3"
+      - name: App-Proben
+        run: python microphone_capsule.py tests/test_app_projekte.py

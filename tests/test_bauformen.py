@@ -19,10 +19,15 @@ def test_gp06_k67_bauform_doppelmembran(k67, stand):
     # physikalischen Parametern (Bohrungen, Spaltfilme, Spacer), die
     # externe Laufzeit aus der axialen Körperbeugung (_axial_body_transfer,
     # d_ext = axial + 2·Klemmringdicke, LF-Grenzfall 1.5·d_ext) — beides
-    # ohne Fit-Koeffizient. Mit den nominellen Maßen: ~-26 dB bei 180°/
-    # 1 kHz, tiefstes Minimum knapp vor 180° (extern 18.3 mm vs. intern
-    # ~17 mm; Spacer 45 µm pinnt die Null exakt auf 180°, s.
-    # examples/cardiodtest.json). Präsenz im 8-12-kHz-Band.
+    # ohne Fit-Koeffizient. Präsenz im 8-12-kHz-Band.
+    # Die TIEFE der Auslöschung ist seit Gegenprobe 76 ein Stand-Wert
+    # (gp07.niere_60v, gp30.k67_180grad; Entscheidung des Projekts): hier
+    # stand "< −18 dB", angelehnt an die reale Kapsel. Diese Geometrie
+    # (gleichverteilt 120/60, 65 µm) hielt die Grenze nur, weil der Querweg
+    # im Zwischenspalt 26 % zu klein gerechnet war; mit dem Querweg aus den
+    # Kernlagen liegt 2D bei −14.3 dB, der 3D-Löser, der den Film auflöst,
+    # bei −14.8 dB — er hat die Grenze nie erfüllt (s. „Offene Punkte“ 9:
+    # die interne Laufzeit ist zu lang). Pflicht bleibt die echte Niere.
     di_k = k67.directivity(frequencies_hz=(1000.0,))
     ang_k = di_k["angles_deg"]
     lin_k = di_k["patterns"][1000.0]["linear"]
@@ -30,8 +35,6 @@ def test_gp06_k67_bauform_doppelmembran(k67, stand):
     na_k = ang_k[ang_k <= 180][int(np.argmin(lin_k[ang_k <= 180]))]
     assert na_k > 150.0, \
         f"K67 muss echte Niere sein (Null bei {na_k:.0f}° statt nahe 180°)"
-    assert pk67[180] < -18.0, \
-        f"K67 muss rückwärts tief auslöschen ({pk67[180]:.1f} dB)"
     fr_k = k67.frequency_response(n_points=150)
     assert np.all(np.isfinite(fr_k["amplitude_db"]))
     fk, ak = fr_k["frequency_hz"], fr_k["amplitude_db_norm"]
@@ -416,7 +419,9 @@ def test_gp17_laufzeit_diagnose_delay_diagnostics(deb0, deb1, deb3, deb3b, herme
     #    U87-Werte werden dabei besser getroffen (180°: -26.6 statt
     #    -26.2 dB gegen -26 dB publiziert; 20 statt 21 mV/Pa gegen
     #    ~20 mV/Pa). Die DEUTUNG des Verhältnisses (unten) ist unberührt.
-    # b) Spacer 45 µm (cardiodtest): kleinerer Spalt -> größerer Film-R ->
+    # b) Spacer 45 µm (bis Gegenprobe 76 der Wert in cardiodtest.json; seit
+    #    der Querweg im Zwischenspalt aus den Kernlagen kommt, pinnt dort
+    #    58 µm die Null): kleinerer Spalt -> größerer Film-R ->
     #    LÄNGERE interne Laufzeit (Verhältnis > 1) -> Minimum bei 180°
     #    gepinnt (kein Außenwinkel bietet mehr Phase), dafür flacher.
     # c) Debenham (2D), Sonde 250 Hz (= Region der tiefsten Null ~290 Hz):

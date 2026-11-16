@@ -148,6 +148,64 @@ TR = {
               "gemeinsame Öffnung. Abhilfe: den Kreisen ihre realen Winkel "
               "geben (Spalte „Winkel“) oder Anzahl und Durchmesser prüfen.",
     },
+    "warn_cores_aligned": {
+        "en": "⚠️ Centre gap: {n} pairs of cores from the two halves overlap "
+              "(positions as in the 3D solver). {model} treats them as just "
+              "touching, an upper bound for the flow path between the "
+              "halves; only the 3D solver resolves the direct passage.",
+        "de": "⚠️ Zwischenspalt: {n} Kernpaare beider Hälften überlappen "
+              "(Lage wie im 3D-Löser). {model} rechnet sie als sich "
+              "berührend, eine obere Schranke des Querwegs zwischen den "
+              "Hälften; den direkten Durchtritt löst nur der 3D-Löser.",
+    },
+    "warn_cores_cells": {
+        "en": "⚠️ Centre gap: {n} cores are too many for the position-based "
+              "calculation (at most {max}). {model} uses the Škvor cell "
+              "instead, which underestimates the flow path between "
+              "staggered cores (K67: 26 %).",
+        "de": "⚠️ Zwischenspalt: {n} Kerne sind zu viele für die Rechnung "
+              "aus den Kernlagen (höchstens {max}). {model} rechnet "
+              "stattdessen mit der Škvor-Zelle, die den Querweg versetzter "
+              "Kerne unterschätzt (K67: 26 %).",
+    },
+    "warn_band_fallback": {
+        "en": "⚠️ Pitch circles in the 2D model: {grund}, so the 2D field "
+              "cannot use the exact ring macro element and computes the "
+              "circles as Gaussian bands with the Škvor cell (as up to "
+              "cross-check 59). For large holes that overestimated the "
+              "film resistance by up to 60 % (B&K 4134). Use the 3D solver "
+              "for this layout.",
+        "de": "⚠️ Lochkreise im 2D-Modell: {grund}, deshalb kann das "
+              "2D-Feld das exakte Lochkreis-Makroelement nicht verwenden "
+              "und rechnet die Kreise als Gaußband mit Škvor-Zelle (wie bis "
+              "Gegenprobe 59). Bei großen Löchern überschätzte das den "
+              "Filmwiderstand um bis zu 60 % (B&K 4134). Für dieses "
+              "Bohrbild den 3D-Löser verwenden.",
+    },
+    "grund_mittelloch_pfosten": {
+        "en": "a centre hole sits on the centre post",
+        "de": "ein Mittelloch sitzt auf dem Mittenpfosten",
+    },
+    "grund_mittelloecher": {
+        "en": "there is more than one centre hole",
+        "de": "es gibt mehr als ein Mittelloch",
+    },
+    "grund_pfosten": {
+        "en": "a pitch circle reaches under the centre post",
+        "de": "ein Lochkreis reicht unter den Mittenpfosten",
+    },
+    "grund_ohne_film": {
+        "en": "the holes of a band leave no film area",
+        "de": "die Löcher eines Bandes lassen keine Filmfläche frei",
+    },
+    "grund_scipy": {
+        "en": "SciPy is not installed",
+        "de": "SciPy ist nicht installiert",
+    },
+    "grund_sonst": {
+        "en": "the ring band could not be set up",
+        "de": "das Lochband ließ sich nicht aufbauen",
+    },
     "info_holes_edge": {
         "en": "Hole layout: {n} mouths reach up to {mm:.3f} mm beyond the "
               "electrode edge; the model counts only the part on the plate.",
@@ -1568,6 +1626,40 @@ TR = {
     "prog_fmt": {
         "en": "⚙️ Computing — {label} … {pct:.0f} %",
         "de": "⚙️ Berechnung — {label} … {pct:.0f} %",
+    },
+    "prog_fmt_eta": {
+        "en": "⚙️ Computing — {label} … {pct:.0f} % · about {eta} left",
+        "de": "⚙️ Berechnung — {label} … {pct:.0f} % · noch etwa {eta}",
+    },
+    "prog_3d_probe": {
+        "en": "3D field model: timing one frequency",
+        "de": "3D-Feldmodell: Rechenzeit einer Frequenz messen",
+    },
+    "info_3d_estimate": {
+        "en": "3D calculation: {n} frequencies are still to be computed, "
+              "about {t:.1f} s each (just measured on this computer) — "
+              "together about {min:.0f} min. Fewer points (Simulation), "
+              "fewer directivity frequencies or the coarse grid shorten it.",
+        "de": "3D-Rechnung: {n} Frequenzen fehlen noch, je etwa {t:.1f} s "
+              "(eben auf diesem Rechner gemessen) — zusammen etwa "
+              "{min:.0f} min. Weniger Punkte (Simulation), weniger "
+              "Richtfrequenzen oder das grobe Gitter verkürzen das.",
+    },
+    "info_3d_estimate_par": {
+        "en": "3D calculation: {n} frequencies are still to be computed, "
+              "about {t:.1f} s each (just measured on this computer), in "
+              "{w} processes in parallel — together about {min:.0f} min. "
+              "Fewer points (Simulation), fewer directivity frequencies or "
+              "the coarse grid shorten it.",
+        "de": "3D-Rechnung: {n} Frequenzen fehlen noch, je etwa {t:.1f} s "
+              "(eben auf diesem Rechner gemessen), in {w} Prozessen "
+              "parallel — zusammen etwa {min:.0f} min. Weniger Punkte "
+              "(Simulation), weniger Richtfrequenzen oder das grobe Gitter "
+              "verkürzen das.",
+    },
+    "btn_3d_start": {
+        "en": "Start 3D calculation (about {min:.0f} min)",
+        "de": "3D-Rechnung starten (etwa {min:.0f} min)",
     },
     "prog_build": {"en": "building model", "de": "Modell aufbauen"},
     "prog_par": {

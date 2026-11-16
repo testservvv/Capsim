@@ -23,6 +23,7 @@ import io
 import json
 import math
 import os
+import time
 
 
 def _cgroup_pfade(proc, regler_name):
@@ -136,7 +137,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 from streamlit.runtime.scriptrunner import get_script_run_ctx
 
-from microphone_capsule import MicrophoneCapsule, ParameterFehler
+from microphone_capsule import MicrophoneCapsule, ParameterFehler, _QUERWEG_MAX
 from translations import TR, LABEL_TR
 
 if "OMP_NUM_THREADS" in os.environ:
@@ -1231,6 +1232,49 @@ def _prozesse_3d(capsule, kerne=None, frei=None):
     return max(1, min(int(kerne), int((frei - 0.5e9) // je)))
 
 
+def _fehlende_3d(params, capsule):
+    """Frequenzen des Frequenzplans, deren 3D-Lösung der Kapsel noch fehlt."""
+    vorhanden = capsule.loesungen_3d()
+    return [float(f) for f in _frequenzplan(params)
+            if float(2.0 * np.pi * f) not in vorhanden]
+
+
+# Ab dieser geschätzten Dauer [s] fragt die App vor einer 3D-Rechnung
+# nach (Gegenprobe 78)
+_RUECKFRAGE_3D_S = 60.0
+
+
+def _schaetze_3d(params, capsule, progress=None):
+    """Rechenzeit der fehlenden 3D-Frequenzen (Gegenprobe 78): EINE davon
+    (1 kHz, wenn sie fehlt) wird gleich gerechnet und ihre Zeit gemessen —
+    die Lösung bleibt in der Kapsel, die Zeit auch (ein neuer Lauf misst
+    nicht noch einmal). Der Rest teilt sich auf die Prozesse auf, die
+    _vorrechnen_3d nehmen würde. Rückgabe (fehlende Frequenzen nach der
+    Messung, Sekunden je Frequenz, Prozesse, geschätzte Sekunden)."""
+    fehlend = _fehlende_3d(params, capsule)
+    dt = getattr(capsule, "_zeit_3d", None)
+    if fehlend and dt is None:
+        f0 = 1000.0 if 1000.0 in fehlend else fehlend[0]
+        if progress is not None:
+            progress(0.0, tr("prog_3d_probe"))
+        t0 = time.perf_counter()
+        capsule._solve_3d(np.array([2.0 * np.pi * f0]))
+        dt = time.perf_counter() - t0
+        capsule._zeit_3d = dt
+        fehlend = _fehlende_3d(params, capsule)
+    if not fehlend:
+        return 0, float(dt or 0.0), 1, 0.0
+    w = _prozesse_3d(capsule)
+    if w < 2 or len(fehlend) < 2 * w:
+        w = 1
+    return len(fehlend), float(dt), w, len(fehlend) * float(dt) / w
+
+
+def _dauer_text(s):
+    """Restzeit für den Fortschrittsbalken (Gegenprobe 78)."""
+    return f"{s / 60.0:.0f} min" if s >= 90.0 else f"{s:.0f} s"
+
+
 def _vorrechnen_3d(params, capsule, progress=None, prozesse=None):
     """Die fehlenden 3D-Lösungen des Frequenzplans parallel in Arbeiter-
     prozessen rechnen und in die Kapsel einsetzen (Gegenprobe 75), bevor
@@ -1244,9 +1288,7 @@ def _vorrechnen_3d(params, capsule, progress=None, prozesse=None):
             or capsule.squeeze_model != "3d"
             or any(callable(v) for v in vars(capsule).values())):
         return 0, 1
-    vorhanden = capsule.loesungen_3d()
-    fehlend = [float(f) for f in _frequenzplan(params)
-               if float(2.0 * np.pi * f) not in vorhanden]
+    fehlend = _fehlende_3d(params, capsule)
     w = prozesse if prozesse is not None else _prozesse_3d(capsule)
     if w < 2 or len(fehlend) < 2 * w:
         return 0, w
@@ -1457,6 +1499,11 @@ def _kennwerte(capsule):
         # Plausibilität der Lochlage (Gegenprobe 73)
         "loch_befund": {k: [int(v[0]), float(v[1])] for k, v in
                         (getattr(capsule, "loch_befund", None) or {}).items()},
+        # Querweg im Zwischenspalt (Gegenprobe 76), Lochkreise ohne
+        # Makroelement (Gegenprobe 77)
+        "zwischenspalt_befund": {k: int(v) for k, v in (getattr(
+            capsule, "zwischenspalt_befund", None) or {}).items()},
+        "band_rueckfall": getattr(capsule, "band_rueckfall", None),
     }
 
 
@@ -2106,9 +2153,22 @@ def _hauptbereich():
     _prog_slot = st.empty()
 
 
+    # Restzeit je Abschnitt (Gegenprobe 78): ein Abschnitt beginnt, wo der
+    # Anteil zurückspringt (Modellaufbau, 3D-Vorrechnung, Ergebnisse)
+    _eta = {"t0": None, "frac": 0.0}
+
     def _show_progress(frac, label):
-        _prog_slot.progress(frac, text=tr("prog_fmt", label=label,
-                                          pct=100 * frac))
+        jetzt = time.perf_counter()
+        if _eta["t0"] is None or frac < _eta["frac"]:
+            _eta["t0"] = jetzt
+        _eta["frac"] = frac
+        dt = jetzt - _eta["t0"]
+        if 0.02 <= frac < 1.0 and dt > 5.0:
+            text = tr("prog_fmt_eta", label=label, pct=100 * frac,
+                      eta=_dauer_text(dt * (1.0 - frac) / frac))
+        else:
+            text = tr("prog_fmt", label=label, pct=100 * frac)
+        _prog_slot.progress(frac, text=text)
 
 
     _cache_key = _ergebnis_schluessel(params)
@@ -2146,6 +2206,25 @@ def _hauptbereich():
         if _cache_key not in _session_store("_results_cache"):
             _aus_prozess = _prozess_loesungen(_cache_key, capsule)
             _uebernommen = _voreinstellung_loesungen(_cache_key, capsule)
+            # Rückfrage vor einer langen 3D-Rechnung (Gegenprobe 78): eine
+            # Frequenz wird gerechnet und gemessen; dauert der Rest länger
+            # als _RUECKFRAGE_3D_S, startet er erst auf Knopfdruck (bis
+            # hier lief feines 3D in der Cloud ohne Ansage über eine Stunde)
+            if (capsule.squeeze_model == "3d"
+                    and type(capsule) is MicrophoneCapsule
+                    and st.session_state.get("_3d_freigabe") != _cache_key):
+                _n3, _t3, _w3, _s3 = _schaetze_3d(params, capsule,
+                                                  _show_progress)
+                if _s3 > _RUECKFRAGE_3D_S:
+                    _prog_slot.empty()
+                    st.info(tr("info_3d_estimate" if _w3 == 1
+                               else "info_3d_estimate_par",
+                               n=_n3, t=_t3, w=_w3, min=_s3 / 60.0))
+                    st.button(tr("btn_3d_start", min=_s3 / 60.0),
+                              key="btn_3d_start",
+                              on_click=lambda k=_cache_key:
+                              st.session_state.update(_3d_freigabe=k))
+                    st.stop()
             _parallel, _prozesse = _vorrechnen_3d(params, capsule,
                                                   _show_progress)
 
@@ -2247,6 +2326,30 @@ def _hauptbereich():
                          mm=1e3 * _lb["pfosten"][1]))
     if _notiz:
         st.info(" ".join(_notiz))
+
+    # Querweg im K67-Zwischenspalt (Gegenprobe 76): 1D/2D rechnen ihn aus
+    # den Kernlagen; fluchtende Kerne und zu große Bohrbilder werden
+    # gemeldet (3D löst den Film selbst auf).
+    # Lochkreise ohne Makroelement im 2D-Feld (Gegenprobe 77): bis hier
+    # stand der Grund nur intern im Modell
+    _rueckfall = getattr(capsule, "band_rueckfall", None)
+    if _rueckfall is not None:
+        _gruende = {"mittelloch_pfosten": tr("grund_mittelloch_pfosten"),
+                    "mittelloecher": tr("grund_mittelloecher"),
+                    "pfosten": tr("grund_pfosten"),
+                    "ohne_film": tr("grund_ohne_film"),
+                    "scipy": tr("grund_scipy")}
+        st.warning(tr("warn_band_fallback",
+                      grund=_gruende.get(_rueckfall, tr("grund_sonst"))))
+    _zb = getattr(capsule, "zwischenspalt_befund", None) or {}
+    if capsule.squeeze_model in ("1d", "2d"):
+        if "fluchtend" in _zb:
+            st.warning(tr("warn_cores_aligned", n=_zb["fluchtend"],
+                          model=capsule.squeeze_model.upper()))
+        if "zellnaeherung" in _zb:
+            st.warning(tr("warn_cores_cells", n=_zb["zellnaeherung"],
+                          max=_QUERWEG_MAX,
+                          model=capsule.squeeze_model.upper()))
 
     # Feines 3D-Gitter an der Obergrenze: die kleinste Mündung ist dann
     # schlechter aufgelöst als die Regel verlangt (s. Gegenprobe 50).

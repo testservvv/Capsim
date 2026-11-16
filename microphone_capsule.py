@@ -618,6 +618,109 @@ def _lochband_makro(gruppen, faces, innen, aussen, kappa=None, n_fein=10,
     return Y, A_film * s * s, keep
 
 
+# Obergrenze der Kerne beider Hälften für die Lagerechnung des Zwischen-
+# spalts (dichtes System, O(N³): 2000 Kerne ~0.5 s, ~200 MB Spitze);
+# darüber die Zellnäherung mit Meldung (Gegenprobe 76). Reale Kapseln
+# haben ein paar Dutzend bis wenige Hundert Kerne je Hälfte.
+_QUERWEG_MAX = 2000
+
+
+def _zwischenspalt_querweg(zv, av, zh, ah, R, b=0.0, fluesse=False):
+    """Querweg im membranlosen Zwischenspalt aus den Kernlagen (Gegenprobe
+    76): Reynolds-Film der Leitfähigkeit K = 1 auf dem Kreisring
+    b ≤ |z| ≤ R, an beiden Rändern dicht wie der Zwischenspalt des
+    3D-Lösers. Die Kerne der vorderen Hälfte (komplexe Lagen zv, Radien av)
+    liegen auf dem Druck +1, die der hinteren (zh, ah) auf −1 — gleicher
+    Druck je Hälfte wie am Kettenknoten des 1D/2D-Pfads.
+
+    Verfahren: eine Quelle je Kern, Neumann-Funktion der Kreisscheibe
+        G(z, ζ) = −[ln|z − ζ| + ln|R² − ζ̄z|] / 2π
+    (die Ausgleichsglieder fallen heraus, weil die Flüsse sich zu null
+    summieren), der dichte Pfosten über eine Laurent-Reihe, die seine
+    Randbedingung Mode für Mode erfüllt. Die Druckbedingung gilt für das
+    MITTEL über den Kernrand: für die Felder aller anderen Kerne ist es nach
+    dem Mittelwertsatz exakt der Wert in der Kernmitte, für den eigenen
+    −ln(a)/2π. Es bleibt die Verteilung längs des Rands, ein Fehler
+    O((a/d)²): an der K67 0.44 % gegen einen unabhängigen Differenzen-
+    löser, mit halbem Kern 0.01 %. Überlappende Kerne beider Hälften (fluchtend)
+    rechnet es als sich berührend — eine obere Schranke; den direkten
+    Durchtritt löst nur der 3D-Löser.
+
+    Rückgabe (R_1, R_2, Paare): R_1 = (1 − ⟨p⟩)/Q und R_2 = (⟨p⟩ + 1)/Q
+    in Einheiten von 1/K, mit Q dem Fluss durch die vorderen Kerne und ⟨p⟩
+    dem Flächenmittel des Drucks — dort hängt die Nachgiebigkeit des
+    Schichtvolumens; Paare = Anzahl überlappender Kernpaare beider Hälften.
+    Mit ``fluesse`` zusätzlich die Flüsse je Kern (vorn, dann hinten).
+    """
+    zv = np.asarray(zv, dtype=complex).ravel()
+    zh = np.asarray(zh, dtype=complex).ravel()
+    z = np.concatenate([zv, zh])
+    a = np.concatenate([np.broadcast_to(np.asarray(av, float), zv.shape),
+                        np.broadcast_to(np.asarray(ah, float), zh.shape)])
+    nv, N = zv.size, zv.size + zh.size
+    D = np.abs(z[:, None] - z[None, :])
+    # Randmittel des Felds eines Kerns l über den Rand von Kern k: ln d,
+    # liegt die Quelle innerhalb des Rands ln a_k (exakt). Kerne beider
+    # Hälften, die sich überlappen, rechnen als sich berührend.
+    kreuz = np.zeros((N, N), dtype=bool)
+    kreuz[:nv, nv:] = True
+    kreuz[nv:, :nv] = True
+    beruehr = a[:, None] + a[None, :]
+    ueb = kreuz & (D < beruehr)
+    paare = int(np.count_nonzero(ueb[:nv, nv:]))
+    D = np.where(ueb, beruehr, np.maximum(D, a[:, None]))
+    del kreuz, beruehr, ueb
+    bild = np.abs(R * R - np.conj(z)[None, :] * z[:, None])
+    M = -(np.log(D) + np.log(np.maximum(bild, 1e-30 * R * R))) / (2.0 * np.pi)
+    del D, bild
+    beta = b / R
+    if beta > 0.0:
+        # Pfosten: H = Σ_m Re[c_m (z̄^−m + z^m/R^2m)] ist am Außenrand
+        # dicht; c_m hebt die Radialableitung der Quellfelder bei r = b auf.
+        # Je Mode ein symmetrischer Rang-2-Anteil Re(c cᴴ), dimensionslos
+        # mit w = z/R: c_k = (β/w̄_k)^m + (β·w_k)^m, |c_k| ≤ 1. Ein Kern,
+        # dessen Mitte unter dem Pfosten läge (loch_befund meldet den
+        # Überstand), sitzt für die Reihe knapp vor dessen Rand. Nur Kerne
+        # mit noch nicht abgeklungenem Glied rechnen weiter mit.
+        w = z / R
+        rw = np.abs(w)
+        w = np.where(rw < 1.01 * beta, w / np.maximum(rw, 1e-300)
+                     * 1.01 * beta, w)
+        s = np.ones(N, dtype=complex)
+        t = np.ones(N, dtype=complex)
+        for m in range(1, 4001):
+            s = s * (beta / np.conj(w))
+            t = t * (beta * w)
+            c = s + t
+            idx = np.flatnonzero(np.abs(c) > 1e-15)
+            if idx.size == 0:
+                break
+            ci = c[idx]
+            M[np.ix_(idx, idx)] += (
+                np.real(np.outer(ci, np.conj(ci)))
+                / (2.0 * np.pi * m * (1.0 - beta ** (2 * m))))
+    A = np.zeros((N + 1, N + 1))
+    A[:N, :N] = M
+    A[:N, N] = 1.0
+    A[N, :N] = 1.0
+    rhs = np.concatenate([np.ones(nv), -np.ones(N - nv), [0.0]])
+    sol = np.linalg.solve(A, rhs)
+    Q, kst = sol[:N], sol[N]
+    Qv = float(np.sum(Q[:nv]))
+    # Flächenmittel über den Ring: Mittel über die Scheibe minus Pfosten-
+    # fläche (dort ist G harmonisch: π b²·G(0, ζ)); H hat Mittel null
+    rho2 = np.abs(z) ** 2
+    g_scheibe = -(np.log(R) - (R * R - rho2) / (2.0 * R * R)
+                  + 2.0 * np.log(R)) / (2.0 * np.pi)
+    g_null = -(np.log(np.maximum(np.sqrt(rho2), 1e-300))
+               + 2.0 * np.log(R)) / (2.0 * np.pi)
+    g_ring = (R * R * g_scheibe - b * b * g_null) / (R * R - b * b)
+    p_mittel = float(g_ring @ Q + kst)
+    if fluesse:
+        return (1.0 - p_mittel) / Qv, (p_mittel + 1.0) / Qv, paare, Q
+    return (1.0 - p_mittel) / Qv, (p_mittel + 1.0) / Qv, paare
+
+
 # ---------------------------------------------------------------------------
 # Stoffwerte Luft bei 20 °C, 1013 hPa
 # ---------------------------------------------------------------------------
@@ -1457,6 +1560,13 @@ class MicrophoneCapsule:
     _RING_MAKRO = True
     _RING_MARGIN = 3.0
     _MAKRO_KNOTEN = 30000
+    # Gründe, aus denen das 2D-Feld Lochkreise ohne Makroelement rechnet
+    # (_fld_band_note -> Code für band_rueckfall, Gegenprobe 77)
+    _BAND_GRUENDE = {"ohne SciPy": "scipy",
+                     "Mittelloch mit Pfosten": "mittelloch_pfosten",
+                     "mehrere Mittellöcher": "mittelloecher",
+                     "Lochkreis über dem Pfosten": "pfosten",
+                     "Lochband ohne Filmfläche": "ohne_film"}
 
     # MÜNDUNG SPALTFILM → BOHRUNG (Gegenprobe 67): zwischen Reynolds-Film
     # (bis an den Lochrand) und voll entwickeltem Rohr fehlte die Umlenkung
@@ -1935,6 +2045,20 @@ class MicrophoneCapsule:
         self.loch_befund = self._loch_befund()
         if self.loch_befund:
             warnings.warn(self._loch_befund_text(), UserWarning, stacklevel=2)
+        # Querweg im Zwischenspalt (Gegenprobe 76): fluchtende Kerne oder
+        # Zellnäherung betreffen nur die 1D/2D-Kette (3D löst den Film auf)
+        if self.zwischenspalt_befund and self.squeeze_model in ("1d", "2d"):
+            warnings.warn(self._zwischenspalt_text(), UserWarning,
+                          stacklevel=2)
+        # Lochkreise ohne Makroelement im 2D-Feld (Gegenprobe 77)
+        if self.band_rueckfall is not None:
+            warnings.warn(
+                f"squeeze_model='2d': die Lochkreise rechnet das 2D-Feld "
+                f"ohne Makroelement ({self._fld_band_note}), als Gaußband "
+                f"mit Škvor-Zelle wie bis Gegenprobe 59. Das überschätzt "
+                f"den Filmwiderstand großer Löcher um bis zu 60 % (B&K "
+                f"4134); für diesen Fall squeeze_model='3d' verwenden.",
+                UserWarning, stacklevel=2)
 
     # ======================================================================
     # Abgeleitete Lumped-Element-Parameter
@@ -2172,6 +2296,18 @@ class MicrophoneCapsule:
 
         # LOCHKREISE ALS MAKROELEMENTE (Gegenprobe 60, s. _RING_MAKRO)
         self._lochband_layout(r_f, dr, r0, N)
+        # RÜCKFALL (Gegenprobe 77): gibt es Lochkreise, aber kein Makro-
+        # element (Mittelloch mit Pfosten, mehrere Mittellöcher, Lochkreis
+        # über dem Pfosten, Band ohne Film, ohne SciPy), rechnet das 2D-Feld
+        # sie als Gaußband mit Škvor-Zelle wie bis Gegenprobe 59 — das
+        # überschätzte den Filmwiderstand großer Löcher um bis zu 60 %. Bis
+        # hier stand der Grund nur in _fld_band_note; jetzt wird er
+        # gemeldet (Code für die zweisprachige App, Text für die Warnung).
+        self.band_rueckfall = None
+        if (self.squeeze_model == "2d" and self._RING_MAKRO
+                and self._fld_ring_groups and not self._fld_bands):
+            self.band_rueckfall = self._BAND_GRUENDE.get(
+                self._fld_band_note, "sonst")
 
         # Elektrodenrand in Modenkoordinate u = r^2/a_mem^2
         self._ub = min((self.a_bp / self.a_mem) ** 2, 1.0)
@@ -2536,23 +2672,29 @@ class MicrophoneCapsule:
         # ------------------------------------------------------------------
         # ZWISCHENSPALT DER K67-BAUFORM ("dual_diaphragm")
         # Dünne Luftschicht (Spacer, ~50 µm) zwischen den beiden Backplate-
-        # Hälften. Die Strömung tritt durch die Durchgangslöcher der einen
-        # Hälfte ein und durch die der anderen aus — die laterale
-        # Poiseuille-Strömung zwischen den Lochmustern wird wie im
-        # Membranspalt mit der Škvor-Formel (Spalthöhe = center_gap)
-        # modelliert; das Schichtvolumen ist isotherm nachgiebig.
+        # Hälften. Die Strömung tritt durch die Kerne der einen Hälfte ein
+        # und durch die der anderen aus. Den Querweg dazwischen rechnen 1D
+        # und 2D seit Gegenprobe 76 aus den Kernlagen (_zwischenspalt_zellen):
+        # je Hälfte die Engstelle vom Kern zum Mitteldruck,
+        #     R_i = 12·mu·β_i / (n_th·pi·h_c^3),
+        # dazwischen das isotherm nachgiebige Schichtvolumen. Bis dahin war
+        # β die Škvor-Zelle B(q) (2D) bzw. die halbe (1D: zusammen nur
+        # B(q), Faktor 2 zu wenig) — an der K67 26 bzw. 63 % unter dem
+        # Querweg aus den Kernlagen.
         # ------------------------------------------------------------------
+        self.zwischenspalt_befund = {}
         if (self.architecture == "dual_diaphragm" and self.n_th > 0
                 and self.h_center > 0):
-            q_c = self.n_th * self.r_th**2 / self.a_bp**2
-            B_qc = q_c / 2.0 - q_c**2 / 8.0 - np.log(q_c) / 4.0 - 3.0 / 8.0
+            b1, b2, self.zwischenspalt_befund = self._zwischenspalt_zellen()
+            self._beta_center = (b1, b2)
             self.R_A_center = (12.0 * MU_AIR
                                / (self.n_th * np.pi * self.h_center**3)
-                               * B_qc)
+                               * (b1 + b2))
             self.C_A_center = self.S_bp * self.h_center / P_ATM
         else:
             # h_center = 0: einteilige durchbohrte Mittelelektrode —
             # kein lateraler Strömungswiderstand, kein Zwischenvolumen
+            self._beta_center = (0.0, 0.0)
             self.R_A_center = 0.0
             self.C_A_center = 0.0
 
@@ -2563,25 +2705,31 @@ class MicrophoneCapsule:
         # K87-artige Front, die Rückseite ist statt einer Rückmembran durch
         # eine Platte abgeschlossen. Die Strömung tritt durch die
         # Durchgangslöcher der Backplate in den Spacer ein und durch die
-        # Löcher der Rückplatte aus; wie beim K67-Zwischenspalt wird jede
-        # Seite mit ihrer HALBEN Škvor-Zelle modelliert — hier aber mit dem
-        # jeweils eigenen Lochmuster (Loch­zahlen/-radien beider Platten
-        # dürfen sich unterscheiden):
-        #     R_half = 6*mu*B(q) / (n * pi * h_sp^3),  q = n*r^2/a_bp^2
+        # Löcher der Rückplatte aus. Jede Seite trägt ihre Engstelle vom
+        # Loch zum Mitteldruck des Films, mit dem eigenen Lochmuster
+        # (Lochzahlen/-radien beider Platten dürfen sich unterscheiden):
+        #     R_Seite = 12*mu*B(q) / (n * pi * h_sp^3),  q = n*r^2/a_bp^2
+        # Die Lage der Rückplattenlöcher ist nicht bekannt; die volle
+        # Škvor-Zelle je Seite ist der Querweg bei UNKORRELIERTER Lage auf
+        # gleichmäßigen Zellen (Gegenprobe 76: an der K103-Vorlage geben
+        # Zufallslagen im Mittel 32 % mehr, versetzte Raster mehr). Bis
+        # Gegenprobe 76 stand hier die HALBE Zelle — die Hälfte des
+        # Ausbreitungswiderstands, den jedes Loch mindestens hat; so wenig
+        # gäbe nur eine nahezu fluchtende Lage.
         # Das Schichtvolumen wirkt als (thermisch relaxierende) Shunt-
         # Nachgiebigkeit, s. _film_compliance_Y.
         # ------------------------------------------------------------------
-        def _half_skvor(n, r_hole, h_film):
+        def _skvor_seite(n, r_hole, h_film):
             q = min(n * r_hole**2 / self.a_bp**2, 1.0) if n > 0 else 0.0
             if n == 0 or q <= 0.0 or q >= 1.0:
                 return 0.0     # keine/berührende Löcher: keine Engstelle
             B_q = max(q / 2.0 - q**2 / 8.0 - np.log(q) / 4.0 - 3.0 / 8.0,
                       0.0)
-            return 6.0 * MU_AIR / (n * np.pi * h_film**3) * B_q
+            return 12.0 * MU_AIR / (n * np.pi * h_film**3) * B_q
 
         if self.h_sp > 0.0:
-            self.R_A_sp_in = _half_skvor(self.n_th, self.r_th, self.h_sp)
-            self.R_A_sp_out = _half_skvor(self.n_rp, self.r_rp, self.h_sp)
+            self.R_A_sp_in = _skvor_seite(self.n_th, self.r_th, self.h_sp)
+            self.R_A_sp_out = _skvor_seite(self.n_rp, self.r_rp, self.h_sp)
         else:
             self.R_A_sp_in = 0.0
             self.R_A_sp_out = 0.0
@@ -5456,6 +5604,49 @@ class MicrophoneCapsule:
                                 "zeile_th": z_th, "zeile_bh": z_bh}
         return self._hole_pos_cache
 
+    def _zwischenspalt_zellen(self):
+        """Querweg des K67-Zwischenspalts für die 1D/2D-Kette (Gegenprobe
+        76): (β_1, β_2, Befund). Die Kette rechnet je Hälfte die Engstelle
+        Z_i = β_i/(π·K·n_th) zwischen den Kernen und dem Flächenmittel des
+        Drucks, an dem die Nachgiebigkeit des Schichtvolumens hängt.
+
+        Bis Gegenprobe 76 war β = B(q) die Škvor-Zelle: der Querweg vom
+        Kern zum Mitteldruck, als läge die Gegenseite dort, wo das Feld der
+        Kerne gerade sein Mittel hat. Versetzte Kerne liegen aber gerade am
+        TIEFSTEN Punkt dieses Felds (an der K67 jeder Kern 2 mm vor vier
+        Kernen der Gegenseite): das 2D-Modell lag dort 26 % unter dem
+        Querweg aus den Kernlagen, der 1D-Pfad mit halben Zellen 63 %.
+        Jetzt rechnen beide den Querweg aus denselben Kernlagen wie der
+        3D-Löser (_feet: Rückhälfte kreisweise oder global um
+        half_rotation_deg verdreht), s. _zwischenspalt_querweg.
+
+        Befund (leer = unauffällig): 'fluchtend' = Anzahl sich
+        überlappender Kernpaare beider Hälften (als sich berührend
+        gerechnet), 'zellnaeherung' = Anzahl der Kerne, wenn es mehr als
+        _QUERWEG_MAX sind (dann die Škvor-Zelle)."""
+        hp = self._hole_positions()
+        rot = None if self._half_rot_auto else self.half_rotation_deg
+        r_, d_, t_ = (np.array(hp["th"], dtype=float).reshape(-1, 3).T
+                      if hp["th"] else (np.zeros(0),) * 3)
+        befund = {}
+        n = r_.size
+        if n == 0:
+            return 0.0, 0.0, befund
+        if 2 * n > _QUERWEG_MAX:
+            q = min(n * self.r_th**2 / self.a_bp**2, 1.0)
+            B = (max(q / 2 - q**2 / 8 - np.log(q) / 4 - 3.0 / 8.0, 0.0)
+                 if q < 1.0 else 0.0)
+            befund["zellnaeherung"] = 2 * n
+            return B, B, befund
+        zv = r_ * np.exp(1j * np.deg2rad(d_))
+        zh = r_ * np.exp(1j * np.deg2rad(d_ + (t_ if rot is None else rot)))
+        R1, R2, paare = _zwischenspalt_querweg(zv, self.r_th, zh, self.r_th,
+                                               self.a_bp, self.r_post)
+        if paare:
+            befund["fluchtend"] = paare
+        # β so, dass β/(π·K·n_th) genau R/K ist
+        return np.pi * self.n_th * R1, np.pi * self.n_th * R2, befund
+
     def _loch_befund(self):
         """Plausibilität der Lochlage (Gegenprobe 73), Lage wie im 3D-Löser
         (_hole_positions) auf beiden Elektroden: Mündungen, die eine
@@ -5556,6 +5747,22 @@ class MicrophoneCapsule:
                          f"den Mittenpfosten; gerechnet wird nur der Teil "
                          f"außerhalb.")
         return "Lochlage: " + " ".join(teile)
+
+    def _zwischenspalt_text(self):
+        """Warnungstext zu zwischenspalt_befund (Gegenprobe 76)."""
+        b, teile = self.zwischenspalt_befund, []
+        sm = self.squeeze_model.upper()
+        if "fluchtend" in b:
+            teile.append(f"{b['fluchtend']} Kernpaare beider Hälften "
+                         f"überlappen; {sm} rechnet sie als sich berührend "
+                         f"(obere Schranke des Querwegs), den direkten "
+                         f"Durchtritt löst nur der 3D-Löser.")
+        if "zellnaeherung" in b:
+            teile.append(f"{b['zellnaeherung']} Kerne sind zu viele für die "
+                         f"Lagerechnung (höchstens {_QUERWEG_MAX}); {sm} "
+                         f"rechnet mit der Škvor-Zelle, die den Querweg "
+                         f"versetzter Kerne unterschätzt (K67: 26 %).")
+        return "Zwischenspalt: " + " ".join(teile)
 
     def _drain_coverage_radius(self):
         """Überdeckungsradius der Durchgangslöcher [m]: der größte Abstand,
@@ -8401,36 +8608,36 @@ class MicrophoneCapsule:
             rear = [self._backplate_gap_abcd(omega, outside_to_membrane=False,
                                              polarized=True)]
             if self.n_th > 0:
+                b1, b2 = self._beta_center
                 if self.squeeze_model == "2d" and self.h_center > 0:
-                    # Zwischenspalt feldkonsistent: Ein-/Austritts-
-                    # Engstelle je Durchgangsloch (Zellfunktion mit dem
-                    # frequenzabhängigen Filmleitwert K_f des Spacers;
-                    # versetzte Locharrays angenommen) + polytrope
-                    # Nachgiebigkeit des Schichtvolumens.
+                    # Zwischenspalt feldkonsistent: Querweg je Hälfte vom
+                    # Kern zum Mitteldruck aus den Kernlagen (Gegenprobe
+                    # 76) mit dem frequenzabhängigen Filmleitwert K_f des
+                    # Spacers + polytrope Nachgiebigkeit des Schichtvolumens.
                     hc = self.h_center
                     a_v = 0.5 * hc * np.sqrt(1j * omega * RHO0 / MU_AIR)
                     K_fc = hc / (1j * omega * RHO0) * (1 - np.tanh(a_v) / a_v)
-                    q_cc = min(self.n_th * self.r_th**2 / self.a_bp**2, 1.0)
-                    B_cc = max(q_cc / 2 - q_cc**2 / 8
-                               - np.log(q_cc) / 4 - 3.0 / 8.0, 0.0) \
-                        if q_cc < 1.0 else 0.0
-                    Z_c_half = B_cc / (np.pi * K_fc) / self.n_th
                     Y_c = self._film_compliance_Y(omega, hc, self.S_bp)
-                    center = [self._abcd_series(Z_c_half, omega),
+                    center = [self._abcd_series(
+                                  b1 / (np.pi * K_fc) / self.n_th, omega),
                               self._abcd_shunt(Y_c, omega),
-                              self._abcd_series(Z_c_half, omega)]
+                              self._abcd_series(
+                                  b2 / (np.pi * K_fc) / self.n_th, omega)]
                 else:
-                    # halbe Škvor-Zellen mit Frequenzkorrektur (laterale
+                    # dieselben Engstellen mit Frequenzkorrektur (laterale
                     # Trägheit der Schichtluft, wie im Membranspalt)
-                    R_c_half = (0.5 * self.R_A_center
-                                * self._film_R_dynamic(omega, self.h_center)
-                                if self.h_center > 0 else 0.0)
+                    if self.h_center > 0 and b1 + b2 > 0.0:
+                        phi_c = self._film_R_dynamic(omega, self.h_center)
+                        R_c1 = self.R_A_center * b1 / (b1 + b2) * phi_c
+                        R_c2 = self.R_A_center * b2 / (b1 + b2) * phi_c
+                    else:
+                        R_c1 = R_c2 = 0.0
                     center = [
-                        self._abcd_series(R_c_half, omega),
+                        self._abcd_series(R_c1, omega),
                         self._abcd_shunt(self._film_compliance_Y(
                             omega, self.h_center, self.S_bp)
                             if self.h_center > 0 else 0.0, omega),
-                        self._abcd_series(R_c_half, omega),
+                        self._abcd_series(R_c2, omega),
                     ]
                 rear += center + [
                     self._backplate_gap_abcd(omega, outside_to_membrane=True,

@@ -213,9 +213,11 @@ def test_gp22e_kernlage_gegen_2d(k67_3d_verdreht, stand):
     Zwischenspalt (Gegenprobe 70): vollständig versetzt (automatisch:
     jeder Kern über einer Sacksenkung der Gegenseite, ~2 mm Querweg)
     −14.6 dB, global 6°/9°/10.5°/12°/15°/18° −14.5/−23.2/−25.0/−22.6/
-    −22.6/−17.1 dB (feines Gitter bis auf 0.3 dB gleich); das 2D-Modell,
-    dessen Škvor-Zelle im Zwischenspalt einen mittleren Querweg von etwa
-    einem Zellradius annimmt, liegt mit −21.7 dB knapp über diesem Band.
+    −22.6/−17.1 dB (feines Gitter bis auf 0.3 dB gleich); das 2D-Modell
+    lag mit −21.7 dB knapp über diesem Band, solange seine Škvor-Zelle den
+    Querweg im Zwischenspalt 26 % zu kurz rechnete. Seit Gegenprobe 76
+    rechnet es ihn aus denselben Kernlagen: −14.3 dB, nahe am versetzten
+    3D-Fall.
     Vor Gegenprobe 70 (ohne Mündung im Zwischenspalt): versetzt −17 dB,
     6°/9°/12°/15°/18° −10/−19/−37/−31/−14 dB, 2D −28 dB. Die Mündung legt
     vor jeden Querweg einen Widerstand, der von der Kernlage NICHT
@@ -257,9 +259,8 @@ def test_gp22e_kernlage_gegen_2d(k67_3d_verdreht, stand):
          f"(12°: {p12:.1f} dB, versetzt: {pv:.1f} dB)")
     print(f"3D-K67-Modus e) Empf. verdreht {ev:.1f} mV/Pa (2D {e2d:.1f}); "
           f"Auslöschung hängt an der Kernlage: 9°/12° {p09:.1f}/"
-          f"{p12:.1f} dB, 2D {p2d:.1f} dB "
-          + ("dazwischen" if p12 < p2d < p09 else "NICHT dazwischen")
-          + " — offene Geometriefrage  OK")
+          f"{p12:.1f} dB, versetzt {pv:.1f} dB, 2D (dieselben Kernlagen) "
+          f"{p2d:.1f} dB — offene Geometriefrage  OK")
 
 
 # --------- Gegenprobe 23: 3D-Löser für single/dual-Architekturen ----------

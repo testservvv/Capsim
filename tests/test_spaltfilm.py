@@ -374,6 +374,11 @@ def test_gp30_zellfunktion_des_durchflusses(k67, stand):
     #    Gegenprobe 22 e; Kerndurchmesser und -länge). Eine Grenze, die
     #    eine fehlende Umlenkung braucht, um zu halten, wäre angepasst
     #    und nicht hergeleitet.
+    #    NACHTRAG Gegenprobe 76: der Querweg im Zwischenspalt kommt jetzt
+    #    aus den Kernlagen (vorher 26 % zu klein) — 180° −21.7 → −14.3 dB,
+    #    Empfindlichkeit 19.1 → 17.4 mV/Pa; der 3D-Löser liefert für diese
+    #    Geometrie −14.8 dB und 16.5 mV/Pa. Auch die Empfindlichkeit ist
+    #    seither ein Stand-Wert (vorher 18 bis 22 mV/Pa).
     # c) NÄHER AM 3D-FELDLÖSER, der die diskreten Löcher auflöst und
     #    deshalb Referenz ist: die RMS-Abweichung des Richtdiagramms sank
     #    damals bei der Debenham-Platte (12 Löcher) und der Nieren-Single;
@@ -418,8 +423,12 @@ def test_gp30_zellfunktion_des_durchflusses(k67, stand):
              f"bei {na30:.0f}°")
         stand.wert("k67_180grad", float(pat30["db"][180]), "dB",
                    "K67 2D, 1 kHz, Pegel bei 180°")
-        assert 18.0 < H30 < 22.0, \
-            f"K67-Empfindlichkeit nahe 20 mV/Pa erwartet ({H30:.1f})"
+        # Empfindlichkeit seit Gegenprobe 76 ein Stand-Wert (Entscheidung
+        # des Projekts): "18 bis 22 mV/Pa" hielt nur mit dem 26 % zu
+        # kleinen Querweg im Zwischenspalt (2D vorher 19.1, jetzt 17.4,
+        # der 3D-Löser 16.5 mV/Pa für dieselbe Geometrie).
+        stand.wert("k67_empfindlichkeit", float(H30), "mV/Pa",
+                   "K67 2D, 1 kHz, Empfindlichkeit")
         # c) Richtdiagramm näher am 3D-Feldlöser (Debenham, 12 Löcher)
         deb30 = MicrophoneCapsule(n_blind_holes=46,
                                   blind_hole_diameter=1.2e-3,

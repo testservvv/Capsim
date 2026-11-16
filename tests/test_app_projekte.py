@@ -886,6 +886,50 @@ def test_gp75b_3d_parallel_und_gespeicherte_loesungen(app):
           f"  OK")
 
 
+@pytest.mark.slow
+@pytest.mark.feld3d
+def test_gp78_rueckfrage_vor_langer_3d_rechnung(app):
+    """Gegenprobe 78: Zeitschätzung und Rückfrage vor einer 3D-Rechnung.
+
+    Feines 3D lief bis hier ohne Ansage los — in der Streamlit Cloud ~10 s
+    je Frequenz, mit 400 Punkten über eine Stunde. Jetzt rechnet die App
+    EINE fehlende Frequenz (1 kHz), misst sie und schätzt den Rest über
+    die Prozesse, die die Vorrechnung nehmen würde; über _RUECKFRAGE_3D_S
+    zeigt sie die Schätzung und rechnet erst auf Knopfdruck."""
+    if not _HAS_SCIPY:
+        pytest.skip("SciPy fehlt (3D-Feldlöser)")
+    A = app
+    _, p = _projekt(A, os.path.join(_WURZEL, "examples",
+                                    "debenham_stereo_condenser.json"))
+    # a) Schätzung: 1 kHz gerechnet (die Lösung bleibt in der Kapsel), der
+    #    Rest gezählt; ein zweiter Aufruf misst nicht noch einmal
+    q = dict(p, squeeze_3d=True, grid_3d_fine=False, n_points=12,
+             dir_freqs=[1000, 4000])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c = A.build_capsule(q)
+    plan = A._frequenzplan(q)
+    n, t, w, s = A._schaetze_3d(q, c)
+    assert n == plan.size - 1 and t > 0.0 and c._lu_3d_count == 1, (n, t)
+    assert float(2.0 * np.pi * 1000.0) in c.loesungen_3d()
+    assert A._schaetze_3d(q, c)[:2] == (n, t) and c._lu_3d_count == 1
+    assert abs(s - n * t / w) < 1e-9 * s
+    # b) in der App: feines Gitter mit 400 Punkten liegt weit über der
+    #    Grenze — eine Frequenz gerechnet, Schätzung und Knopf, keine
+    #    Ergebnisse
+    at = _app_lauf(A, dict(p, squeeze_3d=True, grid_3d_fine=True,
+                           n_points=400))
+    assert not at.exception, [e.value for e in at.exception]
+    hinweis = [e.value for e in at.info if e.value.startswith(
+        ("3D calculation", "3D-Rechnung"))]
+    assert len(hinweis) == 1, [e.value for e in at.info]
+    assert any(b.key == "btn_3d_start" for b in at.button)
+    assert not at.metric, "vor der Freigabe keine Ergebnisse"
+    print(f"Rückfrage vor 3D: Debenham grob {t:.2f} s je Frequenz gemessen, "
+          f"{n} fehlen, {w} Prozess(e), geschätzt {s:.0f} s; fein mit 400 "
+          f"Punkten: Schätzung und Knopf, keine Ergebnisse  OK")
+
+
 def test_gp66_uebersetzungen(app):
     """Gegenprobe 66: Übersetzungstabellen vollständig und benutzt."""
     # a) Jeder Eintrag in TR und LABEL_TR hat genau Englisch und Deutsch,

@@ -15,11 +15,14 @@
     "    enger -> mehr Reibung im Phasenschieber.",
     "  * Loecherzahl/-durchmesser der Rueckplatte setzen Masse+Reibung",
     "    des Rueckwegs; ohne Loecher wird die Kapsel zum Druckempfaenger.",
-    "Modellwerte dieser Vorlage (mit Beugung, Gehaeuse 27 mm):",
-    "  Niere: 90/180 Grad @125 Hz: -4.5/-14.4 dB, @1 kHz: -4.6/-11.4 dB,",
-    "  @8 kHz: -12.4/-7.8 dB (HF-Verengung wie beim Original).",
-    "  Frequenzgang flach 50 Hz - 5 kHz, +1.1 dB @10 kHz, +2.6 dB @16 kHz",
-    "  (Praesenzanhebung). Pull-in 57 V bei 45 V Betrieb, d_ext = 5.1 mm."
+    "Modellwerte dieser Vorlage (1D, mit Beugung, Gehaeuse 27 mm; Stand",
+    "Gegenprobe 76 - seither traegt der Spacer je Seite die volle Skvor-",
+    "Zelle statt der halben, das Laufzeitverhaeltnis stieg 0.52 -> 0.90):",
+    "  Niere: 90/180 Grad @125 Hz: -6.3/-27.8 dB (Null 159 Grad),",
+    "  @1 kHz: -6.7/-21.7 dB (Null 153 Grad), @8 kHz: -12.1/-13.4 dB",
+    "  (HF-Verengung wie beim Original).",
+    "  Frequenzgang 50 Hz - 5 kHz +0.5/-1.0 dB, -0.2 dB @10 kHz,",
+    "  +1.5 dB @16 kHz. Pull-in 56.8 V bei 45 V Betrieb, d_ext = 5.1 mm."
   ],
   "params": {
     "material": "PET (Mylar)",
