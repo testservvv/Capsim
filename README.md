@@ -7,7 +7,7 @@ Kondensatormikrofonkapsel mit Streamlit-Oberfläche.
 
 | Datei | Inhalt |
 |---|---|
-| `microphone_capsule.py` | Physik-Klasse `MicrophoneCapsule` (ABCD-Kettenmatrizen, Zwikker–Kosten-Lochimpedanzen, Škvor-Squeeze-Film **oder** 2D-Reynolds-Feldmodell **oder** 3D-(r,φ)-Feldlöser mit diskreten Löchern, elektrostatische Wandlung mit Pull-in, Gehäusebeugung); `python microphone_capsule.py` startet den Selbsttest |
+| `microphone_capsule.py` | Physik-Klasse `MicrophoneCapsule` (ABCD-Kettenmatrizen, Zwikker–Kosten-Lochimpedanzen, Spaltfeld geschlossen bei gleichverteilten Löchern (1D) **oder** 2D-Reynolds-Feldmodell auf dem Radialgitter **oder** 3D-(r,φ)-Feldlöser mit diskreten Löchern, elektrostatische Wandlung mit Pull-in, Gehäusebeugung); `python microphone_capsule.py` startet den Selbsttest |
 | `app.py` | Streamlit-GUI: Parameter-Seitenleiste, Bode-Plot, Polardiagramm, Projekt speichern/laden (JSON), CSV-Export |
 | `translations.py` | Übersetzungstabelle der GUI (Englisch/Deutsch) |
 | `voreinstellung.py`, `assets/voreinstellung.json` | Gespeicherte Ergebnisse und Kennwerte der App-Voreinstellung (feines 3D, ~1,5 h Rechenzeit) mit Fingerabdruck; `python voreinstellung.py` erzeugt sie neu (Gegenprobe 63 f) |
@@ -36,9 +36,16 @@ parameters follow the selected language as well.
 Der Luftspalt zwischen Membran und Backplate kann auf zwei Arten
 gerechnet werden (umschaltbar per `squeeze_model` bzw. GUI-Schalter):
 
-- **1D (Standard):** ein Lumped-Element (Škvor-Widerstand + Nachgiebigkeit
-  + Lochimpedanz). Schnell; für dichte, gleichmäßige Lochmuster
-  ausreichend und für die validierten Beispiele verwendet.
+- **1D (Standard):** dieselbe Feldgleichung wie 2D, aber für
+  GLEICHVERTEILTE Löcher und gleichförmigen Spalt geschlossen gelöst
+  (Bessel-Funktionen, seit Gegenprobe 79): die Membran treibt und
+  gewichtet mit ihrer Grundmode, Durchgangslöcher führen zum Port,
+  Sacklöcher sind Sackgassen. Bei gleichverteilten Löchern trifft 1D das
+  2D-Feld bis auf dessen Gitterfehler. Lochlage, örtlicher Spalt der
+  durchgebogenen Membran und Freistich kennt nur 2D. Bis Gegenprobe 79
+  war 1D eine Kolben-Kette (Škvor-Widerstand mit allen Bohrungen als
+  Senken + Nachgiebigkeit + Lochimpedanz); an der Standardkapsel lag sie
+  bis zu 7,7 dB neben dem Feld.
 - **Gültigkeitsgrenze von 1D und 2D:** beide verschmieren die Löcher.
   Bei spärlichen Lochbildern und weicher Membran beult sich die Membran
   zwischen den Löchern örtlich aus, was nur der 3D-Löser abbildet
@@ -59,13 +66,11 @@ gerechnet werden (umschaltbar per `squeeze_model` bzw. GUI-Schalter):
   auch MEHRERE Lochkreise (in der GUI per ➕-Button, in der Klasse über
   `through_hole_rings`/`blind_hole_rings`), um reale Bohrbilder
   nachzubilden. Für die Doppelmembran-Bauform (K67) ist das Feldmodell
-  die EMPFOHLENE Berechnung: Oberhalb ~8 kHz ist die Wellenlänge kleiner
-  als die Platte — das interne Luftpolster ist dann kein Lumped-Element
-  mehr, und das 1D-Kettenmodell erzeugt eine unphysikalisch scharfe
-  Absorber-Kerbe (Rückmembran gegen inneres Polster bei
-  f ≈ f_res/√δ); das Feldmodell löst den radialen Druckverlauf auf und
-  liefert den glatten Präsenzpeak der echten Kapsel — bei gleicher
-  Niere (Null bei 180°). Reziprok und passiv (im Test geprüft).
+  die EMPFOHLENE Berechnung, weil sie die Lochlage kennt. (Bis
+  Gegenprobe 79 erzeugte die 1D-Kolben-Kette oberhalb ~8 kHz zudem eine
+  unphysikalisch scharfe Absorber-Kerbe, Rückmembran gegen inneres
+  Polster bei f ≈ f_res/√δ; das geschlossen gelöste Feld hat sie nicht
+  mehr.) Reziprok und passiv (im Test geprüft).
   Braucht SciPy.
 - **3D:** volles (r, φ)-Sandwich der durchbohrten Elektrode(n): alle
   Spaltfilme UND die Membran(en) als Felder, Durchgangs- und Sacklöcher
@@ -194,8 +199,8 @@ Netzwerk-Rückübertragung D_r), beide als Phase bei 1 kHz ausgewertet,
 samt Verhältnis intern/extern. Deutung (Gegenprobe 17, numerisch
 verifiziert): **≈ 1** — angepasst, tiefste Auslöschung bei 180°
 (opti.json: 0,99; cardiodtest.json: 1,07); **< 1** — interne Laufzeit
-zu kurz, das Pattern-Minimum wandert vor 180° (K103-Demo: 0,90, Minimum
-bei 153°); **> 1** — zu lang, das Minimum bleibt bei 180° gepinnt,
+zu kurz, das Pattern-Minimum wandert vor 180° (K103-Demo mit 100 µm
+statt 80 µm Spacer: 0,94, Minimum bei 158°); **> 1** — zu lang, das Minimum bleibt bei 180° gepinnt,
 wird aber flacher (K67 nominal: 1,46; Debenham-Beispiel: 3,52, s.
 „Offene Punkte" 6). Stand Gegenprobe 76: seither kommt der Querweg im
 K67-Zwischenspalt aus den Kernlagen, und der K103-Spacer trägt je Seite
@@ -415,18 +420,17 @@ Schreiben.
    aus Fig. 4 der Arbeit (±1–2 %); weiter eingrenzen lässt sich das erst
    mit genaueren FEM-Daten.
 
-3. **Kolben- statt Modenkonvention im 1D-Pfad (Gegenproben 8, 29).**
-   Der 1D-Pfad rechnet den Filmwiderstand für gleichförmigen
-   Kolbenantrieb; das 2D-Feld projiziert auf die Membranform. Symptome:
-   rein randbelüftet liegen 1D und 2D im Tiefton 2,8 dB auseinander
-   (`gp29.abstand_1d_2d`), und im dichten Grenzfall von Gegenprobe 8
-   ist 2D/Škvor 1,13 statt 1 (die Probe lässt 0,8–1,6 zu). Probe: der
-   geschlossene Ausdruck der Randumgehung (Gegenprobe 37) für die
-   Membranform ist bei der Gegenprobe-29-Kapsel das 1,59-Fache des
-   Kolbenwerts; damit liegt 1D bei 200 Hz −0,39 dB und bei 1 kHz
-   −0,68 dB neben 2D, bei 5 kHz aber −5,2 statt −2,1 dB. Einzeln
-   austauschen geht also nicht; die Konvention muss im ganzen 1D-Pfad
-   stimmen.
+3. **Kolben- statt Modenkonvention im 1D-Pfad: erledigt
+   (Gegenprobe 79).** Der 1D-Pfad löst seither das Spaltfeld
+   geschlossen, mit der Grundmode als Quelle und Gewicht und mit
+   getrennten Wegen für Durchfluss und Aufnahme. Bei gleichverteilten
+   Löchern trifft er das 2D-Feld (Standardkapsel 0,003 dB statt 7,7 dB;
+   rein randbelüftet `gp29.abstand_1d_2d` 0,35 statt 2,9 dB, der Rest
+   ist das örtliche Spaltprofil der durchgebogenen Membran). Die
+   1,13 aus Gegenprobe 8 ist der Modenfaktor κ = S·∫φ²/(∫φ)²
+   (Prüfling dort: 1,10 plus Ausgleichsströmung); bei der K67 bleibt
+   1D/3D 0,96 (`gp76c.zwischen40_1d_zu_3d`, vorher 0,84) — der Rest ist
+   die Lochlage des Rasters, die nur 2D/3D kennen.
 
 4. **Modenweise Anregung bei streifendem Einfall (Gegenprobe 34).**
    Gegen COMSOL oberhalb 5 kHz 13,4 dB mit uniformer Anregung, 6,5 dB
@@ -664,8 +668,14 @@ Schreiben.
 - **3D-Gitter:** grob meist auf ~0,2 dB; Mündungen, die azimutal
   kleiner als eine Zelle sind (Debenham), brauchen das feine Gitter;
   über 50 000 Zellen je Feld wird gewarnt (Gegenproben 50, 51).
-- **Gatter:** Randspalt nicht mit K103-Spacer/Rückplatte und im
-  1D-Pfad nur ohne Bohrungen; Eigenrauschen nur in 1D/2D; die
+- **1D-Spaltfeld (Gegenprobe 79):** verteilt die Löcher gleichmäßig
+  und nimmt den Spalt gleichförmig (polarisierte Seite: um die
+  Durchbiegung verkleinert). Lochkreise, örtliches Spaltprofil, Freistich
+  und Mittelloch kennt nur das 2D-Feld (K67-Raster: interne Laufzeit
+  1D/2D 0,96, `gp79c.k67_laufzeit_1d_zu_2d`; B&K 4134 mit Lochkreis:
+  Filmwiderstand 1D/2D 0,69).
+- **Gatter:** Randspalt nicht mit K103-Spacer/Rückplatte (mit Bohrungen
+  im 1D-Pfad seit Gegenprobe 79 möglich); Eigenrauschen nur in 1D/2D; die
   Empfindlichkeit gilt im Leerlauf an der Kapsel, ohne Verstärker und
   Korb.
 
@@ -693,9 +703,11 @@ Messungen der realen Kapsel.
 - **Debenham-Mündungsfasen:** s. Punkt 6 oben.
 - **K103:** die inneren Maße sind nicht veröffentlicht; die Demo ist
   eine Vorlage zum Abstimmen. Seit der Spacer je Seite die volle
-  Škvor-Zelle trägt (Gegenprobe 76; vorher die halbe) ist sie fast eine
-  Niere: Laufzeitverhältnis 0,90 (vorher 0,52), Minimum bei 153°,
-  180° −21,7 dB bei 1 kHz (1D). Wie die Löcher von Backplate und
+  Škvor-Zelle trägt (Gegenprobe 76; vorher die halbe) stieg das
+  Laufzeitverhältnis 0,52 → 0,90; mit dem Spaltfeld im 1D-Pfad
+  (Gegenprobe 79) auf 1,65. Der Spacer ist deshalb von 50 auf 80 µm
+  nachgestimmt: Laufzeitverhältnis 1,04, Null bei 180°, −23,2 dB bei
+  1 kHz (1D). Wie die Löcher von Backplate und
   Rückplatte zueinander liegen, ist unbekannt; die volle Zelle ist der
   Querweg bei unkorrelierter Lage.
 
@@ -1162,9 +1174,10 @@ dichter Rand **entkoppelt** Membran und Rückport mindestens wie w³
 Wellenleiter-Regime wechselt); die Wirkung ist monoton und sättigt,
 sobald nicht mehr der Kanal, sondern der Film selbst begrenzt
 (10 → 200 µm: +22,1 dB); das 2D-Zweitor bleibt mit Randknoten reziprok,
-auch mit Bohrungen **und** Randspalt gleichzeitig; 1D und 2D liegen im
-Tiefton 2,8 dB auseinander (Stand-Wert; zur vermuteten Ursache s.
-„Offene Punkte").
+auch mit Bohrungen **und** Randspalt gleichzeitig; 1D und 2D lagen im
+Tiefton 2,8 dB auseinander — die Kolbenkonvention des alten 1D-Pfads,
+seit Gegenprobe 79 0,35 dB (`gp29.abstand_1d_2d`; der Rest ist das
+örtliche Spaltprofil der durchgebogenen Membran, das nur 2D kennt).
 
 **Auch im 3D-Löser** hängt derselbe Ringkanal über den Randflächen-
 Leitwert an der äußersten Filmzellreihe. Verankert am **Kolben-
@@ -1180,7 +1193,7 @@ liegt der 3D-Wert systematisch höher — bei der Referenzkapsel bis 8 dB.
 Grund ist die Einmoden-Grenze des homogenisierten Modells: Der
 Randwiderstand `R_edge` ist groß und der Strömungsweg lang, und eine
 *freie* Membran umgeht ihn, indem sie bevorzugt außen arbeitet, wo der
-Weg kurz ist. Das 2D-Modell zwingt sie dagegen in die Kolbenform. Der
+Weg kurz ist. Das 2D-Modell zwingt sie dagegen in ihre Grundmodenform. Der
 Effekt verschwindet sauber mit steigender Membransteifigkeit
 (f_res 2,1 → 8 → 20 → 50 kHz ergibt 8,0 → 0,4 → −0,2 → −0,3 dB) — es ist
 dieselbe Effektklasse wie beim K67-Sattel. Für randbelüftete Bauformen
@@ -1195,8 +1208,10 @@ Backplate-Zweitor. Er zählt jetzt genau einmal (s. u.).
 **Gatter (statt stiller Zahlen):** nur `single`/`dual` (bei der
 K67-Bauform versiegeln Spacer und Klemmringe den Rand); nicht mit
 Spacer/Rückplatte (K103) kombinierbar, die sich denselben Rand teilen;
-im 1D-Pfad nur *ohne* Bohrungen (Bohrungen **und** Randspalt brauchen
-die Stromaufteilung eines Feldmodells).
+im 1D-Pfad bis Gegenprobe 79 nur *ohne* Bohrungen (Bohrungen **und**
+Randspalt brauchen die Stromaufteilung eines Feldmodells; das
+geschlossen gelöste 1D-Spaltfeld hat sie, nur die alte Kolben-Kette
+ohne SciPy bleibt gesperrt).
 
 ### Durchfluss-Zellfunktion: Sackgassen zählen nicht (Gegenprobe 30)
 
@@ -2223,7 +2238,8 @@ nicht nachgerechnet). Dass Zuckerwars Tabellenwert R die
 Messung trifft, ließ einen engeren Randweg in der realen 4134 vermuten.
 **B&Ks Originalgeometrie widerlegt das** (s. u.). Ebenfalls in Zuckerwars
 Bericht: die Kolbenform der Membran unterschätzt die Dämpfung gegenüber
-Parabel- und Besselform (vgl. „Offene Punkte" 3).
+Parabel- und Besselform (vgl. Gegenprobe 79: bei der randbelüfteten
+Platte genau um 11/6).
 
 **B&Ks Originalgeometrie.** Das COMSOL-Anwendungsmodell rechnet mit der
 Geometrie von B&K; aus ihr (als Text exportiert, 1/12-Sektor) abgelesen:
@@ -3356,8 +3372,9 @@ Rechnung dauert Millisekunden.
   - 40 µm: 2D/3D 1,004;
   - gleichverteiltes Bohrbild (u87): 0,967.
   
-  Vorher lag 2D 20 % (u87: 25 %) darunter. Der 1D-Pfad kommt auf 0,84
-  (`gp76c.zwischen40_1d_zu_3d`; vorher bei 1 kHz 0,46). Bei 1 kHz liegt
+  Vorher lag 2D 20 % (u87: 25 %) darunter. Der 1D-Pfad kam auf 0,84
+  (`gp76c.zwischen40_1d_zu_3d`; vorher bei 1 kHz 0,46), seit
+  Gegenprobe 79 auf 0,96. Bei 1 kHz liegt
   2D 3–9 % über 3D: die Formanpassung der Membranen kann nur 3D (s.
   Modellgrenzen).
 - d) **K103-Spacer:** die Lage der Rückplattenlöcher ist unbekannt.
@@ -3484,6 +3501,103 @@ Wirkung (Voreinstellung, 3D fein):
 Die Voreinstellung ist neu erzeugt (22 min, 406 3D-Lösungen).
 Gegenprobe 76 b bleibt bei 25,4 mm: Sie prüft den Querweg-Löser an
 einer festen Geometrie, nicht die Voreinstellung.
+
+### Spaltfeld im 1D-Pfad statt Kolben-Kette (Gegenprobe 79)
+
+**Befund.** Der 1D-Pfad rechnete den Membranspalt als Kette: Škvor-
+Widerstand, dann Spaltvolumen und Sacklöcher als Shunts, dann die
+Durchgangslöcher. Darin steckten zwei Fehler:
+1. **Antriebskonvention.** Škvor gilt für eine Platte, die als Kolben
+   schwingt. Die Membran schwingt in ihrer Grundmode φ, und der
+   Filmdruck wirkt auf sie mit demselben Gewicht. Im dichten Raster ist
+   das der Faktor κ = S·∫φ²/(∫φ)² (Parabel 4/3; mit Randumgehung
+   kleiner). Bei der randbelüfteten Platte ergibt die Poiseuille-
+   Strömung von Hand 11μ/(4πh³) statt 3μ/(2πh³), also 11/6.
+2. **Durchfluss gegen Aufnahme.** Škvor zählte alle Bohrungen als
+   Abfluss. Zum Port führen aber nur die Durchgangslöcher; Sacklöcher
+   nehmen Luft auf und sind sonst Sackgassen. Das 2D-Feld trennt beide
+   Wege seit Gegenprobe 29/30, der 1D-Pfad trennte sie nie.
+
+An der K67 war der 1D-Filmwiderstand dadurch um den Faktor 3,2 zu
+klein und die interne Laufzeit um 16 % zu kurz (Gegenprobe 76 c). Die
+Standardkapsel lag in 1D bis zu 7,7 dB neben dem 2D-Feld (5 kHz:
+71,0 statt 35,9 mV/Pa).
+
+**Neu.** Der 1D-Pfad löst dieselbe Feldgleichung wie das 2D-Feld,
+    K·∇²p − y·p = −v − g·p_rück,
+für gleichverteilte Löcher und gleichförmigen Spalt geschlossen. Die
+Lochzweige (Kern, Senkung, Zellterm, Spalt-Mündung) sind dieselben
+Funktionen wie im 2D-Feld (`_lochzweige`, `_zell_B`). Je Stück der
+Membranform (φ = d0 + d1·r² + d2·ln r: Parabel, mit Pfosten der
+Logarithmus, Bruchstellen an den Rändern der wirksamen Membran) gilt
+p = Partikulärteil + A·I0(λr) + B·K0(λr). Die Konstanten folgen aus
+Pfostenwand, Stetigkeit und Plattenrand (dicht mit Umgehungsfluss
+bzw. Randknoten an der Schlitzleitung). Die Projektionen ∫p dA und
+∫p·φ dA folgen ohne Quadratur aus der Gleichung und der Greenschen
+Identität. Das Zweitor wird wie im 2D-Feld extrahiert. Dasselbe gilt für
+die geschlossene Platte (nur Sacklöcher), die bisher auch im 2D-Modus
+über die Kolben-Kette lief. Mit Bohrungen **und** Randspalt rechnet
+der 1D-Pfad jetzt ebenfalls (das Gatter bleibt nur für die alte
+Kolben-Kette ohne SciPy). `_FILM_1D_FELD = False` stellt die alte
+Kette für Vergleiche her.
+
+**Gegenproben:**
+- a) **Gegen das 2D-Gitter** bei gleichverteilten Löchern und
+  gleichförmigem Spalt, sechs Prüflinge (Standardkapsel, Mittenpfosten,
+  Stufenbohrung, kleine Platte, Randspalt mit und ohne Löcher). Bei
+  N = 60 Radialzellen weichen sie um 1–4·10⁻⁴ ab, bei kleiner Platte
+  um 1,2 %. Mit dem Gitter fällt der Fehler in zweiter Ordnung (Faktor
+  4 je Verdopplung).
+- b) **Modenkonvention exakt:** randbelüftete Platte im Tiefton,
+  Film/R_edge = 1,8341 gegen 11/6 = 1,8333. Den Rest macht die
+  Randschicht der Folie (1 µm). Die alte Kette: 1,0000. Geschlossene
+  Platte: |α·Y_ges − 1| = 1·10⁻⁴. Im dichten Raster von Gegenprobe 31
+  ist Zweitor/Škvor genau κ = 1,1885. Der Docstring las den 2D-Wert
+  ≈ 1,2 bisher als „kinetischen Profilfaktor 6/5“; er ist der
+  Modenfaktor.
+- c) **Wirkung:** Standardkapsel 1D/2D max 0,003 dB (alte Kette 7,7 dB);
+  K67-Raster interne Laufzeit 1D/2D 0,96, gegen 3D 0,964
+  (`gp76c.zwischen40_1d_zu_3d`, vorher 0,843). Der Rest ist die
+  Lochlage, die nur 2D/3D kennen.
+
+**Dabei gefunden: Randdruck des 2D-Felds.** Das 2D-Feld nahm den Druck
+im Ringraum außerhalb der Platte aus der Mitte der äußersten Zelle statt
+am Rand, einen Fehler erster Ordnung in dr. Bei großem Umgehungsfluss
+(Platte 15 mm auf 24 mm Membran) waren das bei N = 60 10 % in α. Jetzt
+trägt es die halbe Zelle mit dem bekannten Randgradienten
+K·p'(a) = q_by/(2π·a_bp) nach; das ergibt 1,2 %
+(`gp79a.gitter_kleine_platte_n60`). An den gerechneten Kapseln ändert
+das 2D/3D-Werte nur in der fünften Stelle.
+
+**Folgen:**
+
+| | vorher | jetzt |
+|---|---|---|
+| Standardkapsel (1D), 1 kHz / 5 kHz | 67,4 / 71,0 mV/Pa | 62,6 / 35,9 mV/Pa (wie 2D) |
+| Standardkapsel (1D), Eigenrauschen | 2,21 dB(A) | 4,10 dB(A) (wie 2D) |
+| Rauschspitze der Standardkapsel (1D) | 0,17 % breit | 0,86 % (wie 2D) |
+| randbelüftet 1D/2D, 200 Hz (`gp29.abstand_1d_2d`) | 2,9 dB | 0,35 dB |
+| Gegentakt-Gewinn (`gp02`, 1D) | 6,71 dB | 6,61 dB |
+| frontaler Druckstau 16 kHz (`gp04`, 1D) | 4,38 dB | 4,05 dB |
+| K103-Demo (1D, 50 µm Spacer), Laufzeitverhältnis | 0,90 | 1,65 |
+
+Proben, die sich dadurch ändern mussten:
+- **Gegenprobe 31 a:** prüft jetzt Zweitor/Škvor = κ und die alte
+  Kette mit Faktor 1.
+- **Gegenprobe 29:** Das Gatter „1D + Löcher“ gilt nur noch für die
+  Kolben-Kette; mit dem Spaltfeld muss 1D das 2D-Feld auf 0,02 dB
+  treffen.
+- **Gegenprobe 46 d:** brauchte eine echte schmale Rauschspitze. Die der
+  Standardkapsel war ein Artefakt der zu schwachen Filmdämpfung. Jetzt
+  dient die Standardkapsel mit 60 µm Spalt als Prüfling: Die Spitze ist
+  in 1D und 2D 0,21 % breit, und ohne Verfeinerung liegt das Integral
+  0,51 dB zu tief.
+
+Keine Schwelle wurde gelockert.
+
+**K103-Demo nachgestimmt:** Spacer 50 → 80 µm (Laufzeitverhältnis 1,04,
+Null bei 180°, 1 kHz −23,2 dB). Die übrigen Beispiele rechnen 2D und
+sind nur über den Randdruck berührt.
 
 ## Verlustmechanismen (vollständig erfasst)
 

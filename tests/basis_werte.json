@@ -1,48 +1,48 @@
 {
  "gp02.gegentakt_gewinn": {
-  "wert": 6.710552465389803,
+  "wert": 6.605197508800053,
   "einheit": "dB",
   "text": "Gegentakt-Gewinn Dual gegen Single bei 100 Hz",
   "test": "tests/test_grundlagen.py::test_gp02_dual_backplate_gegentakt",
   "art": "stand"
  },
  "gp04.druckstau_16k": {
-  "wert": 4.377490743814773,
+  "wert": 4.0493967426857385,
   "einheit": "dB",
   "text": "frontaler Druckstau bei 16 kHz",
   "test": "tests/test_beugung_bem.py::test_gp04_druckstau_beugung_am_kapselkorper",
   "art": "stand"
  },
  "gp06.praesenzanhebung": {
-  "wert": 6.102169068674545,
+  "wert": 6.102064566814384,
   "einheit": "dB",
   "text": "Präsenzanhebung 5–16 kHz (roh; Korb/Elektronik glätten)",
   "test": "tests/test_bauformen.py::test_gp06_k67_bauform_doppelmembran",
   "art": "stand"
  },
  "gp07.niere_20v": {
-  "wert": -14.449009620975946,
+  "wert": -14.448967990433845,
   "einheit": "dB",
   "text": "K67 180° bei 1 kHz, 20 V",
   "test": "tests/test_membran_elektrostatik.py::test_gp07_elektrostatik_der_doppelmembran",
   "art": "stand"
  },
  "gp07.niere_60v": {
-  "wert": -14.293954824641823,
+  "wert": -14.293914428659207,
   "einheit": "dB",
   "text": "K67 180° bei 1 kHz, 60 V",
   "test": "tests/test_membran_elektrostatik.py::test_gp07_elektrostatik_der_doppelmembran",
   "art": "stand"
  },
  "gp13.nierentiefe_1150": {
-  "wert": -14.170850239099686,
+  "wert": -14.170810683587355,
   "einheit": "dB",
   "text": "K67 180° bei 1 kHz, f_res 1150 Hz",
   "test": "tests/test_grundlagen.py::test_gp13_ruckwarts_durchlauf_port_tausch",
   "art": "stand"
  },
  "gp13.nierentiefe_4000": {
-  "wert": -12.81104785230066,
+  "wert": -12.811012270460276,
   "einheit": "dB",
   "text": "K67 180° bei 1 kHz, f_res 4000 Hz",
   "test": "tests/test_grundlagen.py::test_gp13_ruckwarts_durchlauf_port_tausch",
@@ -56,42 +56,42 @@
   "art": "stand"
  },
  "gp17.debenham_ohne_freistich": {
-  "wert": 6.684832805789332,
+  "wert": 6.684868122040841,
   "einheit": "",
   "text": "Debenham ohne Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
   "art": "stand"
  },
  "gp17.debenham_verhaeltnis": {
-  "wert": 5.384096930366557,
+  "wert": 5.384101756630947,
   "einheit": "",
   "text": "Debenham mit Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
   "art": "stand"
  },
  "gp17.k67_verhaeltnis": {
-  "wert": 1.4584326388556128,
+  "wert": 1.4584352717018338,
   "einheit": "",
   "text": "K67 nominal: interne/externe Laufzeit bei 1 kHz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
   "art": "stand"
  },
  "gp17.spacer45_verhaeltnis": {
-  "wert": 1.8047849278905352,
+  "wert": 1.8047874092256757,
   "einheit": "",
   "text": "K67 mit 45-µm-Spacer: interne/externe Laufzeit",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
   "art": "stand"
  },
  "gp18.f_h_debenham": {
-  "wert": 3078.512416579134,
+  "wert": 3078.491967942925,
   "einheit": "Hz",
   "text": "interne Resonanz Debenham (Freistich)",
   "test": "tests/test_grundlagen.py::test_gp18_angle_responses_helmholtz_frequenz",
   "art": "stand"
  },
  "gp18.f_h_k67": {
-  "wert": 3019.7712589278694,
+  "wert": 3019.7670038313636,
   "einheit": "Hz",
   "text": "interne Resonanz K67",
   "test": "tests/test_grundlagen.py::test_gp18_angle_responses_helmholtz_frequenz",
@@ -105,7 +105,7 @@
   "art": "stand"
  },
  "gp19.h3_wirkung": {
-  "wert": 0.12899220615582774,
+  "wert": 0.12899168900981284,
   "einheit": "",
   "text": "||T12| lokal / nominal − 1| bei 1 kHz (K67)",
   "test": "tests/test_spaltfilm.py::test_gp19_fok_mundungen_lokales_h_r",
@@ -133,7 +133,7 @@
   "art": "stand"
  },
  "gp22e.ausloeschung_2d": {
-  "wert": -14.293954824641823,
+  "wert": -14.293914428659207,
   "einheit": "dB",
   "text": "K67 180°, 1 kHz, 2D",
   "test": "tests/test_feld3d.py::test_gp22e_kernlage_gegen_2d",
@@ -147,21 +147,21 @@
   "art": "stand"
  },
  "gp22e.empf_3d_zu_2d": {
-  "wert": -0.4640364779275915,
+  "wert": -0.46403010864654043,
   "einheit": "dB",
   "text": "K67 1 kHz, 3D verdreht gegen 2D",
   "test": "tests/test_feld3d.py::test_gp22e_kernlage_gegen_2d",
   "art": "stand"
  },
  "gp23c.spannung_1khz": {
-  "wert": 0.9154692008226268,
+  "wert": 0.9157286595943257,
   "einheit": "",
   "text": "K103 dicht, |3D/1D| Spannung",
   "test": "tests/test_feld3d.py::test_gp23c_k103_dicht",
   "art": "stand"
  },
  "gp23c.volumen_1khz": {
-  "wert": 0.9707659515245166,
+  "wert": 0.9710410822893347,
   "einheit": "",
   "text": "K103 dicht, |3D/1D| Volumen",
   "test": "tests/test_feld3d.py::test_gp23c_k103_dicht",
@@ -175,14 +175,14 @@
   "art": "stand"
  },
  "gp23e.d180": {
-  "wert": -0.6107209205525974,
+  "wert": -0.6107209205526165,
   "einheit": "dB",
   "text": "Niere 180°, 3D − 2D",
   "test": "tests/test_feld3d.py::test_gp23e_niere",
   "art": "stand"
  },
  "gp23e.d90": {
-  "wert": -0.2888824246073671,
+  "wert": -0.28888242460736624,
   "einheit": "dB",
   "text": "Niere 90°, 3D − 2D",
   "test": "tests/test_feld3d.py::test_gp23e_niere",
@@ -196,28 +196,28 @@
   "art": "stand"
  },
  "gp23e.empf_3d_zu_2d": {
-  "wert": 0.9545874834301523,
+  "wert": 0.954632574103254,
   "einheit": "",
   "text": "Niere 1 kHz, |3D/2D|",
   "test": "tests/test_feld3d.py::test_gp23e_niere",
   "art": "stand"
  },
  "gp24.empf_einlass_gegen_backplate": {
-  "wert": 1.3569949432446176,
+  "wert": 1.3569998588051557,
   "einheit": "",
   "text": "Empfindlichkeit 1 kHz, Einlass/Backplate (2D)",
   "test": "tests/test_bauformen.py::test_gp24_position_des_ruckwartigen_gewebes",
   "art": "stand"
  },
  "gp24.k103_verlaengerung": {
-  "wert": 0.022118541337205255,
+  "wert": 0.022118541337205477,
   "einheit": "",
   "text": "K103: Laufzeitverhältnis Einlass minus Backplate",
   "test": "tests/test_bauformen.py::test_gp24_position_des_ruckwartigen_gewebes",
   "art": "stand"
  },
  "gp24.verhaeltnis_backplate_2d": {
-  "wert": 0.5611333252058389,
+  "wert": 0.5611333252058381,
   "einheit": "",
   "text": "Gewebe an der Backplate: interne/externe Laufzeit (2D)",
   "test": "tests/test_bauformen.py::test_gp24_position_des_ruckwartigen_gewebes",
@@ -231,7 +231,7 @@
   "art": "stand"
  },
  "gp24.verhaeltnis_einlass_2d": {
-  "wert": 2.507746320061136,
+  "wert": 2.507746320061133,
   "einheit": "",
   "text": "Gewebe am Einlass: interne/externe Laufzeit (2D)",
   "test": "tests/test_bauformen.py::test_gp24_position_des_ruckwartigen_gewebes",
@@ -245,7 +245,7 @@
   "art": "stand"
  },
  "gp24.vertiefung_250hz": {
-  "wert": -3.6678672800065275,
+  "wert": -3.667867280006445,
   "einheit": "dB",
   "text": "180° bei 250 Hz, Einlass gegen Backplate (2D)",
   "test": "tests/test_bauformen.py::test_gp24_position_des_ruckwartigen_gewebes",
@@ -273,28 +273,28 @@
   "art": "stand"
  },
  "gp29.abstand_1d_2d": {
-  "wert": 2.909301890526485,
+  "wert": 0.34672559240863715,
   "einheit": "dB",
   "text": "|1D/2D| rein randbelüftet, 200 Hz",
   "test": "tests/test_spaltfilm.py::test_gp29_durchgehender_randspalt_b_k_bauform",
   "art": "stand"
  },
  "gp30.k67_180grad": {
-  "wert": -14.293954824641823,
+  "wert": -14.293914428659207,
   "einheit": "dB",
   "text": "K67 2D, 1 kHz, Pegel bei 180°",
   "test": "tests/test_spaltfilm.py::test_gp30_zellfunktion_des_durchflusses",
   "art": "stand"
  },
  "gp30.k67_empfindlichkeit": {
-  "wert": 17.351886886621077,
+  "wert": 17.351874162650542,
   "einheit": "mV/Pa",
   "text": "K67 2D, 1 kHz, Empfindlichkeit",
   "test": "tests/test_spaltfilm.py::test_gp30_zellfunktion_des_durchflusses",
   "art": "stand"
  },
  "gp30.rms_2d_3d_debenham": {
-  "wert": 0.013091750108778088,
+  "wert": 0.01309175010877808,
   "einheit": "dB",
   "text": "RMS 2D gegen 3D, Richtdiagramm 500 Hz, 12 Löcher",
   "test": "tests/test_spaltfilm.py::test_gp30_zellfunktion_des_durchflusses",
@@ -360,14 +360,14 @@
   "toleranz": 0.15
  },
  "gp38.rms_2d_4134_db": {
-  "wert": 2.0094542254357175,
+  "wert": 2.0094542254378194,
   "einheit": "dB",
   "text": "2D gegen Fig. 6, Amplitude (Prüfling gedämpfter)",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
   "art": "stand"
  },
  "gp38.rms_2d_4134_grad": {
-  "wert": 6.664453907796805,
+  "wert": 6.664453907889192,
   "einheit": "°",
   "text": "2D gegen Fig. 6, Phase",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
@@ -383,7 +383,7 @@
   "toleranz": 0.05
  },
  "gp38.spaltwiderstand_4134_makro": {
-  "wert": -0.2314732933946113,
+  "wert": -0.2314732932175937,
   "einheit": "",
   "text": "R/R(Tab. II) − 1 (Tab. II: Zuckerwars Näherung)",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
@@ -397,7 +397,7 @@
   "art": "stand"
  },
  "gp41.rest_90grad_14k": {
-  "wert": 4.32518883378764,
+  "wert": 4.325188831257091,
   "einheit": "dB",
   "text": "Off-Axis-Rest 90°/14 kHz gegen Fig. 6",
   "test": "tests/test_beugung_bem.py::test_gp41_bem_frontfaktor_der_flachen_stirnflache",
@@ -406,7 +406,7 @@
   "toleranz": 0.15
  },
  "gp41.rest_90grad_rms": {
-  "wert": 3.5103389942117804,
+  "wert": 3.510338992915147,
   "einheit": "dB",
   "text": "90° mit einer Mode gegen Fig. 6 (RMS)",
   "test": "tests/test_beugung_bem.py::test_gp41_bem_frontfaktor_der_flachen_stirnflache",
@@ -415,42 +415,42 @@
   "toleranz": 0.15
  },
  "gp47.volumen_mit_pfosten_100hz": {
-  "wert": 0.9887324844262296,
+  "wert": 0.9887325163193978,
   "einheit": "",
   "text": "|3D/2D| Volumen, 60 V",
   "test": "tests/test_feld3d.py::test_gp47_ringmembran_im_3d_feldloser",
   "art": "stand"
  },
  "gp47.volumen_mit_pfosten_2000hz": {
-  "wert": 0.9885647792819936,
+  "wert": 0.9885647510642002,
   "einheit": "",
   "text": "|3D/2D| Volumen, 60 V",
   "test": "tests/test_feld3d.py::test_gp47_ringmembran_im_3d_feldloser",
   "art": "stand"
  },
  "gp47.volumen_mit_pfosten_500hz": {
-  "wert": 0.9909416691770943,
+  "wert": 0.9909416999289412,
   "einheit": "",
   "text": "|3D/2D| Volumen, 60 V",
   "test": "tests/test_feld3d.py::test_gp47_ringmembran_im_3d_feldloser",
   "art": "stand"
  },
  "gp47.volumen_ohne_pfosten_100hz": {
-  "wert": 0.9936111759906989,
+  "wert": 0.9936112008334838,
   "einheit": "",
   "text": "|3D/2D| Volumen, 60 V",
   "test": "tests/test_feld3d.py::test_gp47_ringmembran_im_3d_feldloser",
   "art": "stand"
  },
  "gp47.volumen_ohne_pfosten_2000hz": {
-  "wert": 0.9951283801240295,
+  "wert": 0.9951283642878272,
   "einheit": "",
   "text": "|3D/2D| Volumen, 60 V",
   "test": "tests/test_feld3d.py::test_gp47_ringmembran_im_3d_feldloser",
   "art": "stand"
  },
  "gp47.volumen_ohne_pfosten_500hz": {
-  "wert": 0.9932741363228792,
+  "wert": 0.9932741605660921,
   "einheit": "",
   "text": "|3D/2D| Volumen, 60 V",
   "test": "tests/test_feld3d.py::test_gp47_ringmembran_im_3d_feldloser",
@@ -494,14 +494,14 @@
   "art": "stand"
  },
  "gp53.abweichung_weit_20khz": {
-  "wert": 1.0259109027928162,
+  "wert": 1.025835729198707,
   "einheit": "dB",
   "text": "2D − 3D, weiter Spalt, 16 Löcher, 20 kHz",
   "test": "tests/test_homogenisierung.py::test_gp53_warnlucke_weiter_spalt_lochkreise",
   "art": "stand"
  },
  "gp53.f_grenze_lochkreis_65um": {
-  "wert": 2181.410513122325,
+  "wert": 2181.3718581073863,
   "einheit": "Hz",
   "text": "Darstellungsgrenze, 48 Löcher auf 0.67·a, 65 µm",
   "test": "tests/test_homogenisierung.py::test_gp53_warnlucke_weiter_spalt_lochkreise",
@@ -529,14 +529,14 @@
   "art": "stand"
  },
  "gp53.roh_16_loecher": {
-  "wert": -0.038386130103373245,
+  "wert": -0.038513550276874906,
   "einheit": "dB",
   "text": "2D − 3D, 1\"-Kapsel 65 µm, 1185 Hz",
   "test": "tests/test_homogenisierung.py::test_gp53_warnlucke_weiter_spalt_lochkreise",
   "art": "stand"
  },
  "gp53.roh_96_loecher": {
-  "wert": 1.2038865918644195,
+  "wert": 1.2037282801062255,
   "einheit": "dB",
   "text": "2D − 3D, 1\"-Kapsel 65 µm, 1185 Hz",
   "test": "tests/test_homogenisierung.py::test_gp53_warnlucke_weiter_spalt_lochkreise",
@@ -701,7 +701,7 @@
   "art": "stand"
  },
  "gp60.r3d_zu_exakt_6_grob": {
-  "wert": 1.0100557212372376,
+  "wert": 1.0100254690582013,
   "einheit": "",
   "text": "3D/2D, 6 Löcher auf 0.67·a, grobes 3D-Gitter",
   "test": "tests/test_spaltfilm.py::test_gp60_lochkreis_als_makroelement",
@@ -722,7 +722,7 @@
   "art": "stand"
  },
  "gp61.folie_k67_db": {
-  "wert": 0.00016632212194878093,
+  "wert": 0.0001663218850183057,
   "einheit": "dB",
   "text": "größte Wirkung des Folienverlusts auf den K67-Frequenzgang",
   "test": "tests/test_membran_elektrostatik.py::test_gp61_folienverlust",
@@ -750,28 +750,28 @@
   "art": "stand"
  },
  "gp62.bk_tiefton_db": {
-  "wert": -0.15199872933875724,
+  "wert": -0.15199872937988346,
   "einheit": "dB",
   "text": "B&K-Nickelfolie, Tiefton mit/ohne Randschicht (Spannung vorgegeben)",
   "test": "tests/test_membran_elektrostatik.py::test_gp62_randschicht_der_folie",
   "art": "stand"
  },
  "gp62.k67_tiefton_db": {
-  "wert": 0.004693721062797161,
+  "wert": 0.004695508151626387,
   "einheit": "dB",
   "text": "K67 (PET, Resonanz vorgegeben), Tiefton mit/ohne Randschicht",
   "test": "tests/test_membran_elektrostatik.py::test_gp62_randschicht_der_folie",
   "art": "stand"
  },
  "gp64.max_bem_gegen_nbs": {
-  "wert": 0.7825234985394474,
+  "wert": 0.7825234985416856,
   "einheit": "dB",
   "text": "größte Abweichung BEM-Stab gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp64.max_kugel_gegen_nbs": {
-  "wert": 3.8056300318801677,
+  "wert": 3.8056300318876044,
   "einheit": "dB",
   "text": "größte Abweichung Kugel gegen NBS",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
@@ -785,7 +785,7 @@
   "art": "stand"
  },
  "gp64.rms_bem_gegen_nbs": {
-  "wert": 0.5314110298249388,
+  "wert": 0.5314110298250188,
   "einheit": "dB",
   "text": "Freifeldkorrektur BEM-Stab gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
@@ -794,7 +794,7 @@
   "toleranz": 0.05
  },
  "gp64.rms_kugel_gegen_nbs": {
-  "wert": 2.2521921641134157,
+  "wert": 2.252192164114299,
   "einheit": "dB",
   "text": "Freifeldkorrektur Kugel gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
@@ -857,21 +857,21 @@
   "art": "stand"
  },
  "gp76c.zwischen20_2d_zu_3d": {
-  "wert": 0.9980684831203989,
+  "wert": 0.9980726038651231,
   "einheit": "",
   "text": "K67-Raster, 20 µm, interne Laufzeit 100 Hz, 2D/3D fein",
   "test": "tests/test_zwischenspalt.py::test_gp76c_kette_gegen_3d",
   "art": "stand"
  },
  "gp76c.zwischen40_1d_zu_3d": {
-  "wert": 0.8430651832891868,
+  "wert": 0.9641958783634255,
   "einheit": "",
   "text": "K67-Raster, 40 µm, interne Laufzeit 100 Hz, 1D/3D fein",
   "test": "tests/test_zwischenspalt.py::test_gp76c_kette_gegen_3d",
   "art": "stand"
  },
  "gp76c.zwischen40_2d_zu_3d": {
-  "wert": 1.0041916271453903,
+  "wert": 1.004219420486511,
   "einheit": "",
   "text": "K67-Raster, 40 µm, interne Laufzeit 100 Hz, 2D/3D fein",
   "test": "tests/test_zwischenspalt.py::test_gp76c_kette_gegen_3d",
@@ -882,6 +882,41 @@
   "einheit": "",
   "text": "K103-Vorlage: Lagerechnung mit Zufallslagen / volle Zellen",
   "test": "tests/test_zwischenspalt.py::test_gp76d_spacer_volle_zelle",
+  "art": "stand"
+ },
+ "gp79a.gitter_kleine_platte_n60": {
+  "wert": 0.011621522600833288,
+  "einheit": "",
+  "text": "max |T_2D/T_1D − 1|, a_bp 7.5 mm, N = 60 (vorher 0.10)",
+  "test": "tests/test_spaltfeld_1d.py::test_gp79a_geschlossen_gegen_2d_gitter",
+  "art": "stand"
+ },
+ "gp79a.gitter_standard_n60": {
+  "wert": 0.00014718683408945497,
+  "einheit": "",
+  "text": "max |T_2D/T_1D − 1|, Standardkapsel, N = 60",
+  "test": "tests/test_spaltfeld_1d.py::test_gp79a_geschlossen_gegen_2d_gitter",
+  "art": "stand"
+ },
+ "gp79b.randplatte_moden_zu_kolben": {
+  "wert": 1.8340903691077979,
+  "einheit": "",
+  "text": "Randbelüftete Platte, Tiefton: Film/R_edge (exakt 11/6)",
+  "test": "tests/test_spaltfeld_1d.py::test_gp79b_modenkonvention_exakt",
+  "art": "stand"
+ },
+ "gp79c.k67_laufzeit_1d_zu_2d": {
+  "wert": 0.9601446244649446,
+  "einheit": "",
+  "text": "K67-Raster, 40 µm, interne Laufzeit 100 Hz, 1D/2D",
+  "test": "tests/test_spaltfeld_1d.py::test_gp79c_wirkung",
+  "art": "stand"
+ },
+ "gp79c.standard_1d_2d_db": {
+  "wert": 0.0032634069880327792,
+  "einheit": "dB",
+  "text": "Standardkapsel, max |1D/2D| 20 Hz–20 kHz",
+  "test": "tests/test_spaltfeld_1d.py::test_gp79c_wirkung",
   "art": "stand"
  }
 }

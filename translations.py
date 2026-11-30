@@ -519,10 +519,9 @@ TR = {
               "(gap/annulus)³. The squeeze film therefore only carries the "
               "flow generated OVER the plate, f = u·(2 − u) with "
               "u = (r_plate/r_membrane)², and its impedance scales with f². "
-              "For a 1 inch B&K capsule that is −36 %. The field model "
-              "('2D'/'3D' gap film) resolves this; the lumped '1D' path "
-              "deliberately does not, because there the correction depends "
-              "on the drive convention.",
+              "For a 1 inch B&K capsule that is −36 %. All gap-film "
+              "models account for this (1D and 2D with the membrane's "
+              "fundamental mode as source and weight).",
         "de": "Ist die Backplate kleiner als die Membran, verdrängt die "
               "Membranfläche außerhalb des Plattenrands trotzdem Luft — "
               "diese läuft aber nicht unter der Platte hindurch. Sie tritt "
@@ -531,10 +530,9 @@ TR = {
               "(Spalt/Ringraum)³ kleiner ist. Der Quetschfilm trägt deshalb "
               "nur den ÜBER der Platte erzeugten Fluss, f = u·(2 − u) mit "
               "u = (r_Platte/r_Membran)², und seine Impedanz skaliert mit "
-              "f². Bei einer 1-Zoll-B&K-Kapsel sind das −36 %. Das "
-              "Feldmodell (Spaltfilm '2D'/'3D') führt das aus, der "
-              "Lumped-Pfad '1D' bewusst nicht — dort hängt die Korrektur "
-              "von der Antriebskonvention ab.",
+              "f². Bei einer 1-Zoll-B&K-Kapsel sind das −36 %. Alle "
+              "Spaltfilm-Modelle führen das aus (1D und 2D mit der "
+              "Grundmode der Membran als Quelle und Gewicht).",
     },
     "lbl_bp_thick": {"en": "Thickness [mm]", "de": "Dicke [mm]"},
     "lbl_bias": {
@@ -605,13 +603,15 @@ TR = {
         "en": "Each hole type can be spread over several pitch circles "
               "with ➕ (per circle: count + seat Ø; pitch circle Ø 0 = "
               "distributed evenly). The radial layout acts in the 2D field "
-              "model and on the electrode porosity; the 1D gap model uses "
-              "only the totals.",
+              "model and on the electrode porosity; the 1D gap model "
+              "distributes the holes evenly (only counts and sizes "
+              "matter).",
         "de": "Jeder Lochtyp lässt sich mit ➕ auf mehrere Lochkreise "
               "verteilen (je Kreis: Anzahl + Sitz-Ø; Lochkreis-Ø 0 = "
               "gleichmäßig verteilt). Die radiale Anordnung wirkt im "
               "2D-Feldmodell und auf die Elektrodenporosität; das "
-              "1D-Spaltmodell nutzt nur die Gesamtzahlen.",
+              "1D-Spaltmodell verteilt die Löcher gleichmäßig (es zählen "
+              "nur Anzahl und Maße).",
     },
     "md_through": {"en": "Through holes", "de": "Durchgangslöcher"},
     "help_through": {
@@ -1368,8 +1368,7 @@ TR = {
               "resistance R = 3μ/(2πh³) — much larger than a perforated "
               "plate, since the air must travel all the way out. Gates: "
               "single/dual only, not combined with spacer/rear plate "
-              "(K103), and in the 1D path only without through holes. "
-              "The 3D solver carries the same ring channel (verified "
+              "(K103). The 3D solver carries the same ring channel (verified "
               "against 2D in the piston limit, 0.4 dB). NOTE: with a "
               "SOFT membrane 3D reads several dB higher — a free "
               "membrane evades the long edge path by working near the "
@@ -1396,8 +1395,7 @@ TR = {
               "gelochter Platte, weil die Luft den ganzen "
               "Weg nach außen muss. Gatter: nur "
               "single/dual, nicht mit Spacer/Rückplatte "
-              "(K103), im 1D-Pfad nur ohne Durchgangs"
-              "löcher. Der 3D-Löser führt denselben "
+              "(K103). Der 3D-Löser führt denselben "
               "Ringkanal (gegen 2D im Kolben-Grenzfall "
               "verifiziert, 0,4 dB). HINWEIS: bei WEICHER "
               "Membran liegt 3D mehrere dB höher — eine "
@@ -1443,27 +1441,26 @@ TR = {
         "de": "2D-Feldmodell (modifizierte Reynolds-Gleichung)",
     },
     "help_2d": {
-        "en": "Off: the air gap is a lumped element (Škvor resistance + "
-              "compliance + hole impedance). Fast and sufficient for "
-              "dense, uniform hole patterns.\n\n"
-              "On: the pressure field in the gap is solved axisymmetric"
-              "ally as a modified Reynolds equation (Homentcovschi & "
-              "Miles). Separates the compliance return path (gap volume + "
-              "blind holes) from the feedback path (through holes only) "
-              "and captures the radial pressure build-up. Removes the "
-              "exaggerated gap resonance with few narrow holes and uses "
-              "the pitch-circle radii (PCD). Somewhat slower.",
-        "de": "Aus: der Luftspalt ist ein Lumped-Element (Škvor-"
-              "Widerstand + Nachgiebigkeit + Lochimpedanz). Schnell "
-              "und für dichte gleichmäßige Lochmuster ausreichend.\n\n"
-              "An: das Druckfeld im Spalt wird als modifizierte "
-              "Reynolds-Gleichung (Homentcovschi & Miles) axial-"
-              "symmetrisch gelöst. Trennt den Nachgiebigkeits-"
-              "Rückweg (Spaltvolumen + Blindlöcher) vom Rück-"
-              "kopplungsweg (nur Durchgangslöcher) und erfasst den "
-              "radialen Druckaufbau. Beseitigt die überhöhte "
-              "Spaltresonanz bei wenigen engen Löchern und nutzt "
-              "die Lochkreis-Radien (PCD). Etwas langsamer.",
+        "en": "Off: the gap field is solved in closed form for EVENLY "
+              "distributed holes and a uniform gap (membrane in its "
+              "fundamental mode; through holes as the path to the rear, "
+              "blind holes as dead ends). Fast and exact for even hole "
+              "patterns.\n\n"
+              "On: the same modified Reynolds equation (Homentcovschi & "
+              "Miles) on a radial grid. In addition it knows the hole "
+              "layout (pitch circles, PCD), the local gap of the "
+              "deflected membrane and the clearance ring. Somewhat "
+              "slower.",
+        "de": "Aus: das Spaltfeld wird für GLEICHMÄSSIG verteilte "
+              "Löcher und gleichförmigen Spalt geschlossen gelöst "
+              "(Membran in ihrer Grundmode; Durchgangslöcher als Weg "
+              "nach hinten, Sacklöcher als Sackgassen). Schnell und "
+              "für gleichmäßige Lochmuster exakt.\n\n"
+              "An: dieselbe modifizierte Reynolds-Gleichung "
+              "(Homentcovschi & Miles) auf einem Radialgitter. Sie "
+              "kennt zusätzlich die Lochlage (Lochkreise, PCD), den "
+              "örtlichen Spalt der durchgebogenen Membran und den "
+              "Freistich. Etwas langsamer.",
     },
     "cap_2d": {
         "en": "The pitch circles in the Backplate section now control "

@@ -954,13 +954,14 @@ _MELDUNGEN = {
               "(K103 design) — both share the backplate rim.",
     },
     "randspalt_1d": {
-        "de": "Randspalt PLUS Durchgangslöcher erfordert das "
-              "2D-/3D-Feldmodell (Stromaufteilung Rand/Löcher); der "
-              "1D-Pfad rechnet nur den rein randbelüfteten Fall "
-              "(n_through_holes = 0).",
-        "en": "Edge vent PLUS through holes requires the 2D/3D field "
-              "model (flow split between rim and holes); the 1D path only "
-              "handles the purely edge-vented case (n_through_holes = 0).",
+        "de": "Randspalt PLUS Durchgangslöcher erfordert ein Feldmodell "
+              "(Stromaufteilung Rand/Löcher); die Kolben-Kette des "
+              "1D-Pfads ohne SciPy rechnet nur den rein randbelüfteten "
+              "Fall (n_through_holes = 0).",
+        "en": "Edge vent PLUS through holes requires a field model (flow "
+              "split between rim and holes); the piston chain of the 1D "
+              "path without SciPy only handles the purely edge-vented "
+              "case (n_through_holes = 0).",
     },
     "koerpermodell": {
         "de": "axial_body_model muss 'sphere', 'spheroid' oder 'bem' sein.",
@@ -1994,12 +1995,14 @@ class MicrophoneCapsule:
 
         # Randspalt-Gatter, die die endgültige Konfiguration brauchen:
         # K103-Spacer/Rückplatte teilen sich den Plattenrand mit dem
-        # Randspalt (nicht modelliert), und im 1D-Pfad ist die Strom-
-        # aufteilung Löcher/Randspalt nicht lumped darstellbar.
+        # Randspalt (nicht modelliert). Die Stromaufteilung Löcher/Rand-
+        # spalt rechnet seit Gegenprobe 79 auch der 1D-Pfad (geschlossenes
+        # Spaltfeld); nur die alte Kolben-Kette kann sie nicht.
         if self.ring_vent_w > 0.0:
             if self.h_sp > 0.0 or self.t_rp > 0.0:
                 raise ParameterFehler("randspalt_rueckplatte")
-            if self.squeeze_model == "1d" and self.n_th > 0:
+            if (self.squeeze_model == "1d" and self.n_th > 0
+                    and not (self._FILM_1D_FELD and _HAS_SCIPY)):
                 raise ParameterFehler("randspalt_1d")
 
         # Axiales Körpermodell für den Front-Rück-Transfer der
@@ -2239,7 +2242,7 @@ class MicrophoneCapsule:
         # sitzt eine Wand, kein Fluss, und das Membranprofil ist die
         # Ringform (s. _ring_static_shape). Ohne Pfosten ist r0 = 0 und
         # alles unten reduziert sich bitgleich auf den bisherigen Stand.
-        N = 60
+        N = self._FLD_N
         r0 = self.r_post
         dr = (self.a_bp - r0) / N
         r_c = r0 + (np.arange(N) + 0.5) * dr
@@ -2568,18 +2571,13 @@ class MicrophoneCapsule:
             if not (0.0 < q < 1.0):
                 raise ParameterFehler("lochanteil", q=q)
             self._q_drain = q
-            # BEWUSSTE GRENZE DES 1D-PFADS: Škvor rechnet die Spaltluft
-            # unter der GANZEN Platte zu den Löchern; die Membranfläche
-            # AUSSERHALB des Plattenrands (a_bp < a_mem) erzeugt aber
-            # Volumenfluss, der den Film über den tieferen Ringraum am
-            # Rand umgeht. Das 2D-Feldmodell führt das seit Gegenprobe 37
-            # explizit (Faktor f_in² mit f_in = u(2−u), u = (a_bp/a_mem)²);
-            # hier bleibt es absichtlich weg, weil der Faktor von der
-            # Antriebskonvention abhängt — Škvor und _edge_R rechnen mit
-            # KOLBEN-Antrieb (dann wäre es u²), das Feld mit der Parabel-
-            # mode. Der 1D-Pfad ist der grobe Lumped-Pfad (er weicht auch
-            # sonst um bis zu 13 dB vom Feldmodell ab); wer a_bp < a_mem
-            # quantitativ rechnen will, nimmt squeeze_model='2d'.
+            # R_A_gap ist der Škvor-Widerstand für KOLBEN-Antrieb mit allen
+            # Bohrungen als Senken. Die Signalkette nutzt ihn seit
+            # Gegenprobe 79 nicht mehr (1D und 2D rechnen das Spaltfeld
+            # mit der Grundmode, Durchfluss und Aufnahme getrennt, und
+            # mit der Randumgehung bei a_bp < a_mem); er bleibt als
+            # Kennwert (Diagnose, Gegenproben 8 und 31) und für die
+            # Kolben-Kette ohne SciPy (_FILM_1D_FELD).
             self.R_A_gap = self._skvor_R(self.h_gap)          # nominal
             # wirksamer Widerstand der polarisierten (Front-)Seite mit
             # statisch verkleinertem Spalt
@@ -4140,9 +4138,10 @@ class MicrophoneCapsule:
         ist also genau dort scharf, wo der Term gebraucht wird.
 
         NUR für m >= 2. Die Grundmode ist im Ketten-Zweitor vollständig
-        enthalten (Škvor bzw. das 2D-Feld, das ihr Profil ohnehin
-        auflöst) — sie hier nochmals zu belasten wäre die Doppelzählung,
-        die Gegenprobe 31 beseitigt hat.
+        enthalten (das Spaltfeld mit ihrem Profil als Quelle und Gewicht,
+        1D geschlossen, 2D auf dem Gitter, Gegenprobe 79) — sie hier
+        nochmals zu belasten wäre die Doppelzählung, die Gegenprobe 31
+        beseitigt hat.
 
         Näherung, bewusst: der Modenradius ist a_mem, der Film reicht nur
         bis a_bp. Für a_bp < a_mem ist die Umverteilung damit leicht
@@ -4288,9 +4287,12 @@ class MicrophoneCapsule:
         nachweisbar an dessen Eingangsimpedanz bei kurzgeschlossenem Port
         und widerstandsarmen Bohrungen:
 
-            Z_in = T12/T22 = R_A_gap   (1D: Verhältnis 1.0004;
-                                        2D-Feld: 1.2007 = 6/5, der
-                                        kinetische Profilfaktor)
+            Z_in = T12/T22 = R_A_gap   (Kolben-Kette: Verhältnis
+                                        1.0004; Spaltfeld in 1D und 2D:
+                                        κ = S·∫φ²/(∫φ)², das Gewicht der
+                                        Grundmode, s. Gegenprobe 79 —
+                                        früher als Profilfaktor 6/5
+                                        gelesen)
 
         Der Membranfluss sah damit 2·R_gap statt R_gap. Physikalisch ist
         es EIN Weg — die Piston-Bewegung drückt die Spaltluft lateral zu
@@ -7886,6 +7888,347 @@ class MicrophoneCapsule:
         beide Pfade sind damit konsistent."""
         return np.array([[T[1, 1], T[0, 1]], [T[1, 0], T[0, 0]]])
 
+    def _zell_B(self, n_sinks, r_hole):
+        """Škvor-Zellfunktion B(q) für ``n_sinks`` gleichverteilte Senken
+        des Radius ``r_hole`` auf der Platte, q = n·r²/a_bp² (q ≥ 1: die
+        Löcher berühren sich, keine Engstelle mehr)."""
+        if n_sinks <= 0:
+            return 0.0
+        q_c = min(n_sinks * r_hole**2 / self.a_bp**2, 1.0)
+        if q_c >= 1.0:
+            return 0.0
+        return max(q_c / 2.0 - q_c**2 / 8.0
+                   - np.log(q_c) / 4.0 - 3.0 / 8.0, 0.0)
+
+    def _lochzweige(self, omega, vorn=False):
+        """Impedanzen EINER Bohrung hinter ihrer filmseitigen Mündung, wie
+        sie das Spaltfeld (2D und, seit Gegenprobe 79, 1D) an seine
+        Lochleitwerte hängt: (Z_core, Z_stub).
+
+        Z_core: Durchgangsbohrung bis zum Port (None ohne Bohrungen). Die
+        filmseitige Ausbreitung übernimmt der Zellterm, deshalb keine
+        Flanschmasse auf der Filmseite; portseitig nach Bauform
+        (_portmuendung, Gegenprobe 70). STUFENBOHRUNG: enges Rohr nur über
+        die Restdicke, davor das weite Senkungssegment in Serie und die
+        Karal-Stufenmündung (Masse und viskoser Anteil).
+        Z_stub: geschlossener thermoviskoser Stub eines Sacklochs bzw. des
+        Senkungsvolumens (None, wenn es keines gibt)."""
+        Z_core = (self._hole_impedance(omega, self.r_th, self.t_th_eff, 1,
+                                       end_correction=False)
+                  + self._portmuendung(omega, vorn)
+                  ) if self.n_th > 0 else None
+        if self.stepped and Z_core is not None:
+            S_th = np.pi * self.r_th**2
+            karal = 1.0 - self.r_th / self.r_bh
+            Z_core = (Z_core
+                      + self._hole_impedance(omega, self.r_bh, self.d_bh, 1,
+                                             end_correction=False)
+                      + 1j * omega * RHO0 * 0.85 * self.r_th * karal / S_th
+                      + self._hole_impedance(
+                          omega, self.r_th,
+                          (3.0 * np.pi / 16.0) * self.r_th, 1,
+                          end_correction=False).real * karal)
+        Z_stub = (self._closed_hole_stub(omega, self.r_bh, self.d_bh)
+                  if (self.n_bh > 0 or self.stepped) else None)
+        return Z_core, Z_stub
+
+    # Der 1D-Pfad löst seit Gegenprobe 79 das Spaltfeld bei gleich-
+    # verteilten Löchern geschlossen (_gap_feld_1d). False stellt die
+    # Kolben-Kette mit Škvor-Widerstand her (Vergleiche, Gegenprobe 79).
+    _FILM_1D_FELD = True
+    # Radialzellen des 2D-Spaltfelds (Gegenprobe 79 prüft die Gitter-
+    # konvergenz gegen die geschlossene Lösung)
+    _FLD_N = 60
+
+    def _membran_form_stuecke(self):
+        """Grundmodenform φ auf der Elektrode [r_post, a_bp] als Stücke
+        (r_a, r_b, d0, d1, d2) mit φ = d0 + d1·r² + d2·ln r, normiert wie
+        das 2D-Feld (Maximum 1; außerhalb der wirksamen Membran null).
+
+        Die Form ist die statische Lösung von T·∇²w = −p (Parabel, mit
+        Mittenterminierung plus Logarithmus, s. _ring_static_shape) auf
+        der wirksamen Membran [r_iw, r_w] (Randschicht, Gegenprobe 62);
+        Bruchstellen liegen bei r_iw und r_w, falls sie auf der Elektrode
+        liegen."""
+        a2 = self.a_mem**2
+        r_w = self.a_mem * np.sqrt(self._u_w)
+        r_iw = self.a_mem * np.sqrt(max(self._u_iw, 0.0))
+        pm = self._phi_max
+        d1 = -1.0 / (a2 * self._u_w * pm)
+        if self._u_iw <= 0.0:
+            d0, d2 = 1.0 / pm, 0.0
+        else:
+            rho2 = self._u_iw / self._u_w
+            L = np.log(rho2)
+            d2 = -2.0 * (1.0 - rho2) / L / pm
+            d0 = (1.0 + (1.0 - rho2) * np.log(a2 * self._u_w) / L) / pm
+        r0, a = self.r_post, self.a_bp
+        knoten = sorted({r0, a} | {r for r in (r_iw, r_w) if r0 < r < a})
+        stuecke = []
+        for ra, rb in zip(knoten[:-1], knoten[1:]):
+            rm = 0.5 * (ra + rb)
+            if r_iw <= rm <= r_w:
+                stuecke.append((ra, rb, d0, d1, d2))
+            else:
+                stuecke.append((ra, rb, 0.0, 0.0, 0.0))
+        return stuecke
+
+    @staticmethod
+    def _form_integrale(ra, rb, d0, d1, d2):
+        """∫φ dA und ∫φ² dA über den Kreisring [ra, rb] für
+        φ = d0 + d1·r² + d2·ln r (geschlossen; r²·ln r → 0 bei r = 0)."""
+        def F(r):
+            if r <= 0.0:
+                return 0.0, 0.0
+            L = np.log(r)
+            r2, r4 = r * r, r**4
+            i1 = (d0 * r2 / 2.0 + d1 * r4 / 4.0
+                  + d2 * (r2 / 2.0 * L - r2 / 4.0))
+            i2 = (d0 * d0 * r2 / 2.0 + d0 * d1 * r4 / 2.0
+                  + d1 * d1 * r**6 / 6.0
+                  + 2.0 * d0 * d2 * (r2 / 2.0 * L - r2 / 4.0)
+                  + 2.0 * d1 * d2 * (r4 / 4.0 * L - r4 / 16.0)
+                  + d2 * d2 * r2 / 2.0 * (L * L - L + 0.5))
+            return i1, i2
+        (a1, a2_), (b1, b2_) = F(ra), F(rb)
+        return 2.0 * np.pi * (b1 - a1), 2.0 * np.pi * (b2_ - a2_)
+
+    def _gap_feld_1d(self, omega, h_film, vorn=False):
+        """Zweitor des Luftspalts im 1D-Pfad: das Spaltfeld des 2D-Modells
+        bei GLEICHVERTEILTEN Löchern und gleichförmigem Spalt, GESCHLOSSEN
+        gelöst (Gegenprobe 79).
+
+        WARUM. Bis Gegenprobe 79 rechnete der 1D-Pfad den Spaltfilm als
+        Kolben: Škvor-Widerstand mit ALLEN Bohrungen als Senken vor den
+        Shunts. Zwei Fehler steckten darin. (1) Antriebskonvention: Škvor
+        gilt für gleichförmige Geschwindigkeit; die Membran schwingt aber
+        in ihrer Grundmode, und der Druck wirkt auf sie mit dem Gewicht φ
+        (Faktor S·∫φ²/(∫φ)², Parabel 4/3; dazu die Randumgehung bei
+        a_bp < a_mem). (2) Durchfluss gegen Aufnahme: zum Port führen nur
+        die Durchgangslöcher, Sacklöcher sind Sackgassen. Das 2D-Feld
+        trennt beides seit Gegenprobe 29/30, der 1D-Pfad nicht — an der K67
+        war sein Filmwiderstand dadurch um den Faktor 3,2 zu klein, die
+        interne Laufzeit 16 % zu kurz.
+
+        GLEICHUNG (wie _gap_field_2port, homogen):
+            K·∇²p − y·p = −v(r) − g·p_rück,  r_post < r < a_bp,
+        K = Filmleitwert K_f(ω), y = jω·c_Spalt + y_Sack + g (je Fläche),
+        g = n_th/S_el/(Z_core + B(q_th)/(πK) + ΔZ) zum Port, y_Sack mit
+        der Aufnahmezelle aller Senken; v = φ·U/∫φ dA (Grundmode).
+        Ränder: Pfostenwand flussfrei (r_post > 0) bzw. regulär; am
+        Plattenrand dicht mit dem Umgehungsfluss (1 − f_in)·U oder, mit
+        Randspalt, der Randknoten an der Schlitzleitung.
+
+        LÖSUNG je Formstück (φ = d0 + d1·r² + d2·ln r):
+            p = P0 + P1·r² + P2·ln r + A·I0(λr) + B·K0(λr),  λ² = y/K,
+        P1 = c1/y, P2 = c2/y, P0 = (c0 + 4K·P1 + g·p_rück)/y; A, B aus
+        Rand- und Stetigkeitsbedingungen. Die Projektionen ∫p dA und
+        ∫p·φ dA folgen ohne Quadratur aus der Gleichung selbst und der
+        Greenschen Identität (∇²φ = 4·d1):
+            y·∫p dA   = K·2π[r·p'] + ∫v dA + g·p_rück·S,
+            y·∫pφ dA  = K·(2π[r(φp' − pφ')] + 4d1·∫p dA) + ∫vφ dA
+                        + g·p_rück·∫φ dA.
+        Extraktion (α, β, γ, δ) und Kettenmatrix wie im 2D-Feld.
+
+        GRENZEN. Lochlage (Lochkreise, Raster), örtlicher Spalt
+        (statische Durchbiegung, Freistich) und Mittelloch kennt nur das
+        2D-Feld; hier zählen Anzahl, Durchmesser und Tiefe der Bohrungen.
+        Mit 2D bei gleichverteilten Löchern und Spalt h (ohne Durch-
+        biegung und Freistich) stimmt diese Lösung bis auf den Gitter-
+        fehler O(dr²) überein (Gegenprobe 79).
+
+        Rückgabe: (2,2,N)-Kettenmatrix Membran -> Port wie
+        _gap_field_2port. Ohne Durchgangslöcher und Randspalt ist der Port
+        blockiert: dann ein Shunt mit der Eingangsimpedanz α."""
+        from scipy.special import ive, kve
+        omega = np.atleast_1d(np.asarray(omega, dtype=float))
+        Nf = omega.size
+        h = float(h_film)
+        r0, a = self.r_post, self.a_bp
+        S_el = np.pi * (a * a - r0 * r0)
+
+        a_v = 0.5 * h * np.sqrt(1j * omega * RHO0 / MU_AIR)
+        K = h / (1j * omega * RHO0) * (1.0 - np.tanh(a_v) / a_v)
+        a_t = a_v * np.sqrt(PRANDTL)
+        n_poly = GAMMA / (1.0 + (GAMMA - 1.0) * np.tanh(a_t) / a_t)
+        y = 1j * omega * h / (n_poly * P_ATM)
+
+        # Lochleitwerte je Fläche (Formeln des 2D-Felds bei Dichte 1/S_el)
+        n_wells = self.n_th + self.n_bh
+        r_well_th = self.r_bh if self.stepped else self.r_th
+        Z_core, Z_stub = self._lochzweige(omega, vorn)
+        g = np.zeros(Nf, dtype=complex)
+        if self.n_th > 0:
+            dZ_th = self._muendung_spalt(
+                omega, r_well_th, h, self._q_zelle(self.n_th, r_well_th))
+            g = (self.n_th / S_el
+                 / (Z_core + self._zell_B(self.n_th, r_well_th)
+                    / (np.pi * K) + dZ_th))
+            if self.stepped:
+                y = y + (self.n_th / S_el
+                         / (Z_stub + self._zell_B(n_wells, self.r_bh)
+                            / (np.pi * K) + dZ_th))
+        if self.n_bh > 0:
+            dZ_bh = self._muendung_spalt(
+                omega, self.r_bh, h, self._q_zelle(n_wells, self.r_bh))
+            y = y + (self.n_bh / S_el
+                     / (Z_stub + self._zell_B(n_wells, self.r_bh)
+                        / (np.pi * K) + dZ_bh))
+        y = y + g
+
+        ring_open = self.ring_vent_w > 0.0
+        if ring_open:
+            T_line = self._slit_line_abcd(
+                omega, self.ring_vent_w, 2.0 * np.pi * a, self.ring_vent_L)
+            A_l, B_l, D_l = T_line[0, 0], T_line[0, 1], T_line[1, 1]
+
+        stuecke = self._membran_form_stuecke()
+        integ = [self._form_integrale(*s) for s in stuecke]
+        S_phi = float(sum(i1 for i1, _ in integ))
+        S_phi_tot = max(self.S_eff_mem, S_phi)
+        S_out = S_phi_tot - S_phi
+        q_by = 1.0 - S_phi / S_phi_tot
+        M = len(stuecke)
+        lam = np.sqrt(y / K)
+        lam = np.where(lam.real < 0.0, -lam, lam)
+
+        def basis(r, ra, rb):
+            """Î, Î', K̂, K̂' bei r (Î = I0(λr)/I0(λ·rb), K̂ = K0(λr)/
+            K0(λ·ra); K̂ ≡ 0, wenn das Stück bei r = 0 beginnt)."""
+            z, zb = lam * r, lam * rb
+            e = np.exp(lam.real * (r - rb))
+            I0 = ive(0, z) / ive(0, zb) * e
+            I1 = lam * ive(1, z) / ive(0, zb) * e
+            if ra <= 0.0:
+                zero = np.zeros_like(I0)
+                return I0, I1, zero, zero
+            za = lam * ra
+            ek = np.exp(-lam * (r - ra))
+            K0 = kve(0, z) / kve(0, za) * ek
+            K1 = -lam * kve(1, z) / kve(0, za) * ek
+            return I0, I1, K0, K1
+
+        werte = {}
+        for ra, rb, *_ in stuecke:
+            for r in (ra, rb):
+                werte[(ra, rb, r)] = basis(r, ra, rb)
+
+        def loesen(U, p_r):
+            """Koeffizienten (A_j, B_j) und Partikulärteile je Stück für
+            Membranfluss U und Portdruck p_r (je Frequenz)."""
+            sig = U / S_phi_tot
+            part = []
+            for ra, rb, d0, d1, d2 in stuecke:
+                c0, c1, c2 = sig * d0, sig * d1, sig * d2
+                P1 = c1 / y
+                P2 = c2 / y * np.ones(Nf)
+                P0 = (c0 + 4.0 * K * P1 + g * p_r) / y
+                part.append((P0, P1, P2))
+
+            def pp(j, r):
+                """Partikulärer Druck und Ableitung im Stück j bei r."""
+                P0, P1, P2 = part[j]
+                if r <= 0.0:
+                    return P0, 0.0 * P0
+                return (P0 + P1 * r * r + P2 * np.log(r),
+                        2.0 * P1 * r + P2 / r)
+
+            n = 2 * M
+            Mat = np.zeros((Nf, n, n), dtype=complex)
+            rhs = np.zeros((Nf, n), dtype=complex)
+            zeile = 0
+            ra0, rb0 = stuecke[0][:2]
+            if ra0 <= 0.0:
+                Mat[:, zeile, 1] = 1.0                    # kein K0 bei r = 0
+            else:
+                I0, I1, K0, K1 = werte[(ra0, rb0, ra0)]
+                Mat[:, zeile, 0], Mat[:, zeile, 1] = I1, K1
+                rhs[:, zeile] = -pp(0, ra0)[1]            # flussfreie Wand
+            zeile += 1
+            for j in range(M - 1):
+                ra, rb = stuecke[j][:2]
+                ra2, rb2 = stuecke[j + 1][:2]
+                Ia = werte[(ra, rb, rb)]
+                Ib = werte[(ra2, rb2, ra2)]
+                p_a, dp_a = pp(j, rb)
+                p_b, dp_b = pp(j + 1, ra2)
+                # Stetigkeit von p (Î, K̂) und p' (Î', K̂')
+                for k, (s_a, s_b) in enumerate(((p_a, p_b), (dp_a, dp_b))):
+                    Mat[:, zeile, 2 * j] = Ia[k]
+                    Mat[:, zeile, 2 * j + 1] = Ia[k + 2]
+                    Mat[:, zeile, 2 * j + 2] = -Ib[k]
+                    Mat[:, zeile, 2 * j + 3] = -Ib[k + 2]
+                    rhs[:, zeile] = s_b - s_a
+                    zeile += 1
+            raM, rbM = stuecke[-1][:2]
+            I0, I1, K0, K1 = werte[(raM, rbM, rbM)]
+            pM, dpM = pp(M - 1, rbM)
+            if not ring_open:
+                # dichter Rand: K·p'(a)·2πa = Umgehungsfluss (Zustrom)
+                Mat[:, zeile, n - 2] = K * I1
+                Mat[:, zeile, n - 1] = K * K1
+                rhs[:, zeile] = q_by * U / (2.0 * np.pi * a) - K * dpM
+            else:
+                # Randknoten: Filmabfluss + Umgehung = Leitungszufluss
+                #   −2πa·K·p'(a) + q_by·U = (D/B)·p(a) − p_r/B
+                w = 2.0 * np.pi * a * K
+                Mat[:, zeile, n - 2] = -w * I1 - D_l / B_l * I0
+                Mat[:, zeile, n - 1] = -w * K1 - D_l / B_l * K0
+                rhs[:, zeile] = (w * dpM + D_l / B_l * pM - q_by * U
+                                 - p_r / B_l)
+            x = np.linalg.solve(Mat, rhs[..., None])[..., 0]
+
+            # Projektionen über die Greensche Identität
+            int_p = np.zeros(Nf, dtype=complex)
+            int_pphi = np.zeros(Nf, dtype=complex)
+            for j, ((ra, rb, d0, d1, d2), (i1, i2)) in enumerate(
+                    zip(stuecke, integ)):
+                A_j, B_j = x[:, 2 * j], x[:, 2 * j + 1]
+                rand = {}
+                for r in (ra, rb):
+                    I0, I1, K0, K1 = werte[(ra, rb, r)]
+                    p_p, dp_p = pp(j, r)
+                    p = p_p + A_j * I0 + B_j * K0
+                    dp = dp_p + A_j * I1 + B_j * K1
+                    if r <= 0.0:
+                        phi, dphi = d0, 0.0
+                    else:
+                        phi = d0 + d1 * r * r + d2 * np.log(r)
+                        dphi = 2.0 * d1 * r + d2 / r
+                    rand[r] = (p, r * dp, r * (phi * dp - p * dphi))
+                S_j = np.pi * (rb * rb - ra * ra)
+                ip = (K * 2.0 * np.pi * (rand[rb][1] - rand[ra][1])
+                      + sig * i1 + g * p_r * S_j) / y
+                ipf = (K * (2.0 * np.pi * (rand[rb][2] - rand[ra][2])
+                            + 4.0 * d1 * ip)
+                       + sig * i2 + g * p_r * i1) / y
+                int_p = int_p + ip
+                int_pphi = int_pphi + ipf
+            p_rand = rand[rb][0]
+            return int_p, int_pphi, p_rand
+
+        ip_a, ipf_a, pe_a = loesen(np.ones(Nf), np.zeros(Nf))
+        alpha = (ipf_a + S_out * pe_a) / S_phi_tot
+        if self.n_th == 0 and not ring_open:
+            # Port blockiert: nur die Eingangsimpedanz zählt
+            T = np.zeros((2, 2, Nf), dtype=complex)
+            T[0, 0] = T[1, 1] = 1.0
+            T[1, 0] = 1.0 / alpha
+            return T
+        ip_b, ipf_b, pe_b = loesen(np.zeros(Nf), np.ones(Nf))
+        beta = (ipf_b + S_out * pe_b) / S_phi_tot
+        gamma = g * ip_a
+        delta = g * (ip_b - S_el)
+        if ring_open:
+            gamma = gamma + pe_a / B_l
+            delta = delta + pe_b / B_l - A_l / B_l
+        T = np.empty((2, 2, Nf), dtype=complex)
+        T[0, 0] = beta - alpha * delta / gamma
+        T[0, 1] = alpha / gamma
+        T[1, 0] = -delta / gamma
+        T[1, 1] = 1.0 / gamma
+        return T
+
     def _gap_field_2port(self, omega, h_film=None, sag_w0=0.0, vorn=False):
         """Zweitor des Luftspalts aus der modifizierten Reynolds-Gleichung.
 
@@ -8053,16 +8396,7 @@ class MicrophoneCapsule:
         # Bohrungen teilen sich die Zellen; q_c >= 1 -> Löcher berühren
         # sich, keine Engstelle mehr)
         n_wells = self.n_th + self.n_bh
-
-        def _B_of(n_sinks, r_hole):
-            """Škvor-Zellfunktion für ``n_sinks`` gleichverteilte Senken."""
-            if n_sinks <= 0:
-                return 0.0
-            q_c = min(n_sinks * r_hole**2 / self.a_bp**2, 1.0)
-            if q_c >= 1.0:
-                return 0.0
-            return max(q_c / 2.0 - q_c**2 / 8.0
-                       - np.log(q_c) / 4.0 - 3.0 / 8.0, 0.0)
+        _B_of = self._zell_B
 
         def _cell_B(r_hole):
             """AUFNAHME (Verdrängungsströmung): ALLE Bohrungen sind Senken
@@ -8098,32 +8432,8 @@ class MicrophoneCapsule:
         # mit Karal-Stufenfaktor; die filmseitige Zelle sieht die WEITE
         # Senkungsöffnung, deren Volumen zusätzlich (auf der Durchgangs-
         # dichte) wie ein Blindloch shuntet.
-        S_th = np.pi * self.r_th**2
         r_well_th = self.r_bh if self.stepped else self.r_th
-        # Portseite nach Bauform (s. _portmuendung, Gegenprobe 70). Ohne
-        # Durchgangslöcher (rein randbelüftete Platte) entfällt der
-        # Lochleitwert.
-        Z_core = (self._hole_impedance(omega, self.r_th, self.t_th_eff, 1,
-                                       end_correction=False)
-                  + self._portmuendung(omega, vorn)
-                  ) if self.n_th > 0 else None
-        if self.stepped:
-            # weites Senkungssegment in Serie + Karal-Stufenmündung
-            # (Masse und viskoser Anteil; die filmseitige Ausbreitung
-            # deckt die Zelle mit r_bh ab, die Umlenkung dZ_th)
-            karal = 1.0 - self.r_th / self.r_bh
-            Z_core = (Z_core
-                      + self._hole_impedance(omega, self.r_bh, self.d_bh, 1,
-                                             end_correction=False)
-                      + 1j * omega * RHO0 * 0.85 * self.r_th * karal / S_th
-                      + self._hole_impedance(
-                          omega, self.r_th,
-                          (3.0 * np.pi / 16.0) * self.r_th, 1,
-                          end_correction=False).real * karal)
-        # Sackloch-/Senkungs-Shunts als geschlossene thermoviskose Stubs
-        # (verteilte Reibung, isotherm→adiabatisch, s. _closed_hole_stub)
-        Z_stub1 = (self._closed_hole_stub(omega, self.r_bh, self.d_bh)
-                   if (self.n_bh > 0 or self.stepped) else None)
+        Z_core, Z_stub1 = self._lochzweige(omega, vorn)
         # SPALT-MÜNDUNG (Gegenprobe 67): die Umlenkung Film -> Bohrung am
         # örtlichen Spalt der Mündungen, in Serie zu jedem Lochzweig (wie
         # der Zellterm; die Stufenbohrung trägt sie, wie ihn, in beiden
@@ -8245,6 +8555,8 @@ class MicrophoneCapsule:
                     for G in self._fld_ring_groups],
                 Sphi_tot, S_out, q_by,
                 (A_l, B_l, D_l) if ring_open else None)
+        # Randdruck aus der äußersten Zellmitte: p(a) = p_N + p'(a)·dr/2
+        rand_dp = (self.a_bp - self._fld_r_c[-1]) / (2.0 * np.pi * self.a_bp)
         T = np.empty((2, 2, Nf), dtype=complex)
         M_sys = N + 1 if ring_open else N
         ab = np.zeros((3, M_sys), dtype=complex)
@@ -8279,8 +8591,14 @@ class MicrophoneCapsule:
                 rhs[N, 0] = q_by              # Umgehung in den Randknoten
             sol = _solve_banded((1, 1), ab, rhs)
             p_a, p_b = sol[:N, 0], sol[:N, 1]
-            # Druck im Ringraum außerhalb der Platte = Randdruck
-            p_out_a = sol[N, 0] if ring_open else p_a[-1]
+            # Druck im Ringraum außerhalb der Platte = Randdruck. Ohne
+            # Randspalt liegt er eine halbe Zelle hinter der äußersten
+            # Zellmitte; der Umgehungsfluss setzt dort den Gradienten
+            # K·p'(a) = q_by/(2π·a_bp). Bis Gegenprobe 79 stand hier der
+            # Druck der Zellmitte — ein Fehler erster Ordnung in dr, bei
+            # kleiner Platte (a_bp/a_mem = 0,6) 10 % in α bei N = 60.
+            p_out_a = (sol[N, 0] if ring_open
+                       else p_a[-1] + rand_dp * q_by / K_face[f, N])
             p_out_b = sol[N, 1] if ring_open else p_b[-1]
             alpha = (np.sum(p_a * phi * A) + S_out * p_out_a) / Sphi_tot
             beta = (np.sum(p_b * phi * A) + S_out * p_out_b) / Sphi_tot
@@ -8328,6 +8646,7 @@ class MicrophoneCapsule:
         Nf = omega.size
         ring_open = line is not None
         E = N + nG                                       # Randknoten
+        rand_dp = (self.a_bp - self._fld_r_c[-1]) / (2.0 * np.pi * self.a_bp)
         M = E + (1 if ring_open else 0)
         im_band = np.zeros(N + 1, dtype=bool)
         for b in bands:
@@ -8401,7 +8720,9 @@ class MicrophoneCapsule:
             rhs[:, gidx, 1] += y_rear[sl]
             sol = np.linalg.solve(Am, rhs)
             pa, pb = sol[..., 0], sol[..., 1]
-            p_out_a = pa[:, E] if ring_open else pa[:, N - 1]
+            # Randdruck: halbe Zelle hinter der Zellmitte (s. _gap_field_2port)
+            p_out_a = (pa[:, E] if ring_open
+                       else pa[:, N - 1] + rand_dp * q_by / K_face[sl, N])
             p_out_b = pb[:, E] if ring_open else pb[:, N - 1]
             alpha = (pa[:, :N] @ w_cell + pa[:, gidx] @ w_grp
                      + S_out * p_out_a / Sphi_tot)
@@ -8468,6 +8789,24 @@ class MicrophoneCapsule:
                 T = self._abcd_reverse(T)
             return T
 
+        # 1D-Pfad (und die geschlossene Platte beider Kettenmodelle): das
+        # Spaltfeld bei gleichverteilten Löchern, geschlossen gelöst
+        # (Gegenprobe 79). Abstrahlung der Bohrungen und Port-Tausch wie
+        # beim 2D-Feld; ohne Port ist das Zweitor ein Shunt.
+        if self._FILM_1D_FELD and _HAS_SCIPY:
+            T = self._gap_feld_1d(omega, h_eff, vorn=vorn)
+            if holes_radiate and self.n_th > 0:
+                k = np.asarray(omega, float) / C_AIR
+                S_holes = self.n_th * np.pi * self.r_th**2
+                Z_rad = (RHO0 * C_AIR / S_holes) * np.minimum(
+                    (k * self.r_th) ** 2 / 2.0, 1.0)
+                T = self._mmul(T, self._abcd_series(Z_rad, omega))
+            if outside_to_membrane:
+                T = self._abcd_reverse(T)
+            return T
+
+        # Kolben-Kette mit Škvor-Widerstand (bis Gegenprobe 79; ohne SciPy
+        # und für Vergleiche über _FILM_1D_FELD = False)
         Y_gap = self._film_compliance_Y(omega, h_eff, self.S_bp)
         mats = []  # Reihenfolge: Membranseite -> Außenseite
         if self.n_th == 0 and self.ring_vent_w > 0.0:

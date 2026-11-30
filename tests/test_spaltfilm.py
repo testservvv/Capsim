@@ -321,10 +321,6 @@ def test_gp29_durchgehender_randspalt_b_k_bauform(stand):
                       n_through_holes=0, ring_vent_width=50e-6,
                       rear_spacer_height=100e-6), "K103-Spacer"),
                 (dict(architecture="single", membrane_resonance_hz=8000.0,
-                      n_through_holes=12, through_hole_diameter=0.6e-3,
-                      ring_vent_width=50e-6, squeeze_model="1d"),
-                 "1D + Löcher"),
-                (dict(architecture="single", membrane_resonance_hz=8000.0,
                       n_through_holes=0, ring_vent_width=50e-6,
                       rear_plate_thickness=1.0e-3,
                       n_rear_plate_holes=8), "K103-Rückplatte")):
@@ -333,6 +329,27 @@ def test_gp29_durchgehender_randspalt_b_k_bauform(stand):
                 raise AssertionError(f"Randspalt-Gatter {why29} fehlt")
             except ValueError:
                 pass
+        # 1D + Löcher + Randspalt: seit Gegenprobe 79 rechnet der 1D-Pfad
+        # das Spaltfeld geschlossen und damit auch die Stromaufteilung
+        # Rand/Löcher (gleichverteilte Löcher: wie 2D); gesperrt bleibt
+        # nur die alte Kolben-Kette
+        kw1d = dict(architecture="single", membrane_resonance_hz=8000.0,
+                    n_through_holes=12, through_hole_diameter=0.6e-3,
+                    ring_vent_width=50e-6)
+        h1 = MicrophoneCapsule(squeeze_model="1d",
+                               **kw1d).transfer_function([200.0, 4000.0])
+        h2 = MicrophoneCapsule(squeeze_model="2d",
+                               **kw1d).transfer_function([200.0, 4000.0])
+        assert np.max(np.abs(20.0 * np.log10(np.abs(h1 / h2)))) < 0.02, \
+            "1D + Löcher + Randspalt muss das 2D-Feld treffen"
+        MicrophoneCapsule._FILM_1D_FELD = False
+        try:
+            MicrophoneCapsule(squeeze_model="1d", **kw1d)
+            raise AssertionError("Randspalt-Gatter der Kolben-Kette fehlt")
+        except ValueError:
+            pass
+        finally:
+            MicrophoneCapsule._FILM_1D_FELD = True
         print(f"Randspalt: Schlitzleitung R/C exakt (Poiseuille, isotherm), "
               f"kurze Leitung == (6/5)ρ0L/(bw), reziprok "
               f"{abs(det29 - 1.0):.0e}; R_edge = 3μ/(2πh³); w->0 "
@@ -514,15 +531,39 @@ def test_gp31_filmdampfung_genau_einmal():
         T31 = c31._backplate_gap_abcd(om31, outside_to_membrane=False,
                                       polarized=True)
         # Film = Škvor plus die Spalt-Mündung an den Bohrungen (Gegenprobe
-        # 67; bei diesem dichten Raster, q = 0.21, rund 8 %)
+        # 67; bei diesem dichten Raster, q = 0.21, rund 8 %). Seit
+        # Gegenprobe 79 sieht die Membran ihn mit dem Gewicht ihrer
+        # Grundmode: im dichten Raster (keine plattenweite Ausgleichs-
+        # strömung) genau der Modenfaktor κ = S·∫φ²/(∫φ)² (hier 1.188;
+        # bis dahin las der 2D-Wert ≈ 1.2 sich als „Profilfaktor 6/5“).
+        # Die alte Kolben-Kette trägt ihn mit dem Faktor 1.
         dZ31 = c31._muendung_spalt(
             om31, c31.r_th, c31.h_gap_front,
             c31._q_zelle(c31.n_th + c31.n_bh, c31.r_th)) / c31.n_th
-        z_rel = (np.real(T31[0, 1] / T31[1, 1])
-                 / (c31.R_A_gap_front + dZ31.real))
-        assert np.all(np.abs(z_rel - 1.0) < 5e-3), \
-            (f"Zweitor MUSS den Škvor-Widerstand bereits enthalten "
-             f"(Verhältnis {np.round(z_rel, 4)})")
+        R31 = c31.R_A_gap_front + dZ31.real
+        st31 = c31._membran_form_stuecke()
+        i31 = [c31._form_integrale(*s_) for s_ in st31]
+        Sphi31 = sum(i for i, _ in i31)
+        kap31 = (c31._fld_S_elec * sum(j for _, j in i31)
+                 / max(c31.S_eff_mem, Sphi31) ** 2)
+        z_rel = np.real(T31[0, 1] / T31[1, 1]) / R31
+        assert np.all(np.abs(z_rel / kap31 - 1.0) < 5e-3), \
+            (f"Zweitor MUSS den Škvor-Widerstand mit dem Modengewicht "
+             f"enthalten (Verhältnis {np.round(z_rel, 4)}, κ = "
+             f"{kap31:.4f})")
+        MicrophoneCapsule._FILM_1D_FELD = False
+        try:
+            k31 = MicrophoneCapsule(
+                **{**par31, "backplate_thickness": 0.3e-3,
+                   "n_through_holes": 48, "through_hole_diameter": 1.6e-3,
+                   "squeeze_model": "1d"})
+            Tk31 = k31._backplate_gap_abcd(om31, outside_to_membrane=False,
+                                           polarized=True)
+        finally:
+            MicrophoneCapsule._FILM_1D_FELD = True
+        zk_rel = np.real(Tk31[0, 1] / Tk31[1, 1]) / R31
+        assert np.all(np.abs(zk_rel - 1.0) < 5e-3), \
+            f"Kolben-Kette: Škvor mit Faktor 1 ({np.round(zk_rel, 4)})"
         assert np.all(np.real(c31._membrane_impedance(om31))
                       < 0.02 * c31.R_A_gap_front), \
             "Membranimpedanz darf den Spaltfilm nicht nochmals tragen"

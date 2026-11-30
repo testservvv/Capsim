@@ -832,7 +832,12 @@ def test_gp46_laufzeit_und_rauschintegral():
 
         # d) Rauschintegral: die Spitze ist real, das grobe Raster trifft
         #    sie nicht, die Verfeinerung schon.
-        c48 = MicrophoneCapsule()               # Nieren-Single, 1D, schnell
+        # Nieren-Single, 1D, schnell. Mit 60 µm Spalt: bei 50 µm ist die
+        # Spitze seit Gegenprobe 79 0,86 % breit (der 1D-Pfad dämpfte den
+        # Film bis dahin zu schwach — 0,17 %, eine Spitze, die 2D nicht
+        # kennt), und das grobe Raster träfe sie; mit 60 µm ist sie in 1D
+        # wie 2D 0,21 % breit.
+        c48 = MicrophoneCapsule(air_gap=60e-6)
         f48 = np.logspace(np.log10(20.0), np.log10(20000.0), 60000)
         S48 = c48.noise_spectrum(f48)["psd_pa2_hz"] * c48._a_weighting(f48)**2
         i48 = int(np.argmax(S48))
