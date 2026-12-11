@@ -794,10 +794,12 @@ def test_gp75b_3d_parallel_und_gespeicherte_loesungen(app):
     #    Zerlegung mehr, und das Ergebnis trifft die serielle Rechnung (die
     #    Arbeiter rechnen mit einem BLAS-Faden: ~1e-8, s. Gegenprobe 63 f).
     # b) WIE VIELE: so viele Prozesse, wie Kerne UND freier Speicher
-    #    erlauben (je Prozess 2,5 GB fein, 1,2 GB grob, 0,5 GB Reserve); in
-    #    der Streamlit Cloud (2 Kerne, 2,7 GB) einer — dort nichts parallel.
+    #    erlauben (je Prozess der Bedarf der Kapsel aus speicher_3d, s.
+    #    Gegenprobe 80, 0,5 GB Reserve); in der Streamlit Cloud (2 Kerne,
+    #    2,7 GB) einer — dort nichts parallel.
     # c) Der freie Speicher kommt aus MemAvailable und den cgroup-Grenzen
-    #    (v1 und v2, eigene Gruppe und alle darüber; es gilt die engste).
+    #    (v1 und v2, eigene Gruppe und alle darüber; es gilt die engste);
+    #    der inaktive Dateicache der cgroup zählt als frei.
     # d) GESPEICHERT: die Voreinstellung trägt ihre 3D-Lösungen; ist die
     #    Kapsel physikalisch die Voreinstellung (nur Punktzahl oder
     #    Richtfrequenzen anders), setzt die App sie ein: eine weitere
@@ -839,14 +841,23 @@ def test_gp75b_3d_parallel_und_gespeicherte_loesungen(app):
         c_n = A.build_capsule(p)
     assert A._prozess_loesungen(key, c_n) == plan.size
     assert c_n.loesungen_3d() == c_s.loesungen_3d()
-    # b)
-    fein = type("K", (), {"grid_3d": "fine"})()
-    grob = type("K", (), {"grid_3d": "coarse"})()
+    # b) je Arbeiter (Grund + Gitter + Spitze einer Frequenz): 1,4 GB wie
+    #    die Voreinstellung fein, 3,6 GB wie `opti` fein, 0,5 GB grob
+    def bedarf(gb):
+        return type("K", (), {"speicher_3d": lambda self: {
+            "kapsel": 0.1e9, "loesung": (0.0, gb * 1e9 - 0.1e9
+                                         - A._ARBEITER_GRUND),
+            "gezaehlt": False}})()
+    fein, gross, grob = bedarf(1.4), bedarf(3.6), bedarf(0.5)
     assert A._prozesse_3d(fein, kerne=2.0, frei=2.7e9 - 0.6e9) == 1
     assert A._prozesse_3d(fein, kerne=4.0, frei=15e9) == 4
-    assert A._prozesse_3d(fein, kerne=8.0, frei=6e9) == 2
-    assert A._prozesse_3d(grob, kerne=8.0, frei=6e9) == 4
+    assert A._prozesse_3d(gross, kerne=4.0, frei=15e9) == 4
+    assert A._prozesse_3d(gross, kerne=4.0, frei=11e9) == 2
+    assert A._prozesse_3d(fein, kerne=8.0, frei=6e9) == 3
+    assert A._prozesse_3d(grob, kerne=8.0, frei=6e9) == 8
     assert A._prozesse_3d(fein, kerne=4.0, frei=0.0) == 1
+    assert A._prozesse_3d(object(), kerne=4.0, frei=15e9) == 1, \
+        "ohne 3D-Bilanz seriell"
     # c)
     def frei(dateien, cgroup="0::/\n", mem=None):
         with tempfile.TemporaryDirectory() as tmp:
@@ -874,6 +885,20 @@ def test_gp75b_3d_parallel_und_gespeicherte_loesungen(app):
     assert frei({v1[0]: str(1 << 62), v1[1]: "5"}) == 8000000 * 1024
     assert frei({v1[0]: "2700000000", v1[1]: "700000000"},
                 "5:memory:/\n") == 2_000_000_000
+    # inaktiver Dateicache zählt als frei (v2 inactive_file, v1
+    # total_inactive_file), höchstens die Belegung
+    assert frei({"memory.max": "3000000000\n",
+                 "memory.current": "1000000000\n",
+                 "memory.stat": "anon 600000000\nactive_file 100000000\n"
+                                "inactive_file 300000000\n"}) == 2_300_000_000
+    assert frei({v1[0]: "2700000000", v1[1]: "700000000",
+                 "memory/memory.stat": "cache 400000000\ninactive_file 1\n"
+                                       "total_inactive_file 250000000\n"},
+                "5:memory:/\n") == 2_250_000_000
+    assert frei({"memory.max": "3000000000\n",
+                 "memory.current": "1000000000\n",
+                 "memory.stat": "inactive_file 5000000000\n"}) \
+        == 3_000_000_000
     # d) die gespeicherten Lösungen der Voreinstellung
     physik = A._physik_schluessel(A._ergebnis_schluessel(A.DEFAULTS))
     loes = V.laden_loesungen(physik,
@@ -965,6 +990,71 @@ def test_gp78_rueckfrage_vor_langer_3d_rechnung(app):
     print(f"Rückfrage vor 3D: Debenham grob {t:.2f} s je Frequenz gemessen, "
           f"{n} fehlen, {w} Prozess(e), geschätzt {s:.0f} s; fein mit 400 "
           f"Punkten: Schätzung und Knopf, keine Ergebnisse  OK")
+
+
+@pytest.mark.feld3d
+def test_gp80b_speicher_vor_3d_rechnung(app):
+    """Gegenprobe 80 b: passt schon EINE 3D-Frequenz nicht sicher in den
+    freien Speicher, rechnet die App nicht von selbst — auch die
+    Zeitmessung nicht (sie ist eine volle Frequenz). Sie zeigt den Bedarf
+    (vor der ersten Frequenz als Spanne, danach gezählt) und rechnet erst
+    auf Knopfdruck. Bis hier lief `opti` fein in der Streamlit Cloud
+    (2,7 GB) ohne Ansage los und hätte die App beendet."""
+    if not _HAS_SCIPY:
+        pytest.skip("SciPy fehlt (3D-Feldlöser)")
+    A = app
+    _, p = _projekt(A, os.path.join(_WURZEL, "examples",
+                                    "debenham_stereo_condenser.json"))
+    q = dict(p, squeeze_3d=True, grid_3d_fine=False, n_points=12,
+             dir_freqs=[1000, 4000])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c = A.build_capsule(q)
+    lo, hi = c.speicher_3d()["loesung"]
+    assert 0.0 < lo < hi and not c.speicher_3d()["gezaehlt"]
+    # a) Grenze: obere Schätzung gegen frei minus Reserve
+    assert A._speicher_knapp_3d(q, c, frei=hi + A._RESERVE_HAUPT) is None
+    knapp = A._speicher_knapp_3d(q, c, frei=hi + A._RESERVE_HAUPT - 1e6)
+    assert knapp is not None and knapp["hi"] == hi and knapp["lo"] == lo \
+        and abs(knapp["frei"] - (hi - 1e6)) < 1.0 and not knapp["gezaehlt"]
+    assert A._speicher_knapp_3d(q, c, frei=0.0)["frei"] == 0.0
+    # b) nach einer gerechneten Frequenz gezählt (eine Zahl statt Spanne)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c._solve_3d(np.array([2.0 * np.pi * 1000.0]))
+    sp = c.speicher_3d()
+    assert sp["gezaehlt"] and sp["loesung"][0] == sp["loesung"][1]
+    assert lo <= sp["loesung"][1] <= hi, (lo, sp["loesung"][1], hi)
+    # c) fehlt keine Frequenz mehr, gibt es nichts anzuhalten
+    leer = {"output": (0j,) * 4, "volume": (0j,) * 4,
+            "membrane": (0j,) * 4, "recip": None, "knoten": None}
+    c.loesungen_3d_einsetzen({float(om): leer for om in
+                              2.0 * np.pi * A._frequenzplan(q)})
+    assert A._speicher_knapp_3d(q, c, frei=0.0) is None
+    # d) in der App: Warnung und Knopf, keine Zeitmessung, keine Ergebnisse
+    #    (der Bedarf hier künstlich über jedem freien Speicher; eigene
+    #    Punktzahl, damit keine im Serverprozess gemerkte Lösung aus
+    #    Gegenprobe 75 b den Plan schon füllt)
+    alt = MicrophoneCapsule.speicher_3d
+    MicrophoneCapsule.speicher_3d = lambda self: {
+        "kapsel": 0.0, "loesung": (1e15, 2e15), "gezaehlt": False}
+    try:
+        at = _app_lauf(A, dict(q, n_points=13))
+    finally:
+        MicrophoneCapsule.speicher_3d = alt
+    assert not at.exception, [e.value for e in at.exception]
+    warn = [e.value for e in at.warning if e.value.startswith(
+        ("3D calculation paused", "3D-Rechnung angehalten"))]
+    assert len(warn) == 1 and "1000000.0–2000000.0 GB" in warn[0], \
+        [e.value for e in at.warning]
+    assert any(b.key == "btn_3d_mem" for b in at.button)
+    assert not any(b.key == "btn_3d_start" for b in at.button)
+    assert not [e for e in at.info if e.value.startswith(
+        ("3D calculation", "3D-Rechnung"))], "keine Zeitmessung"
+    assert not at.metric, "vor der Freigabe keine Ergebnisse"
+    print(f"Speicher vor 3D: Debenham grob vorab {lo / 1e9:.2f}–"
+          f"{hi / 1e9:.2f} GB, gezählt {sp['loesung'][1] / 1e9:.2f} GB; "
+          f"über dem freien Speicher Warnung und Knopf, keine Messung  OK")
 
 
 def test_gp66_uebersetzungen(app):

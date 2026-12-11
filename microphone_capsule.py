@@ -1474,6 +1474,33 @@ class MicrophoneCapsule:
     _LU_SYMMETRIC = True
     _LU_BERR_MAX = 1e-11
 
+    # Arbeitsspeicher einer 3D-Frequenz (Gegenprobe 80, s. speicher_3d).
+    # Byte je Eintrag aus den Speicherformaten: S als CSC komplex (Wert
+    # 16 B + Zeilenindex 4 B) in der Größe der Triplets (SciPy verdichtet
+    # die Puffer nach dem Summieren doppelter Einträge erst, wenn weniger
+    # als die Hälfte übrig bleibt), |S| für die Rückwärtsfehlerprüfung
+    # (8 + 4 B je Eintrag von S), L+U so, wie SuperLU sie hält (Wert 16 B
+    # und höchstens 4 B Index je gespeichertem Eintrag); dazu fest die
+    # SciPy-Module der Zerlegung und ihre Arbeitsfelder. Der Aufbau der
+    # Matrix (Teillisten, Triplets, CSC-Umwandlung) ist vor der Zerlegung
+    # wieder freigegeben und kostet bis _SPEICHER_AUFBAU je Triplet
+    # (gemessen 43–67 B).
+    _SPEICHER_S = 20.0
+    _SPEICHER_ABS = 12.0
+    _SPEICHER_LU = 20.0
+    _SPEICHER_AUFBAU = 70.0
+    _SPEICHER_FEST = 40e6
+    # Vor der ersten Zerlegung ist nnz(L+U) nicht bekannt (SciPy bietet
+    # keine rein symbolische Zerlegung). Geschätzt nach dem Füllgesetz
+    # zweidimensionaler Gitter, nnz(L+U) = k·√(T·N)·log₂N (T Triplets,
+    # N Unbekannte). k hängt vom Bohrbild ab — dichte Mündungsblöcke
+    # füllen mehr — und lag an allen Beispielprojekten (fein und grob)
+    # zwischen 1,37 und 2,70; die Spanne _FUELL_K trägt 10 % Rand.
+    _FUELL_K = (1.2, 3.0)
+    # Triplets je Filmzelle und Frequenz (Flächenleitwerte, Diagonale,
+    # Membrankopplung), gezählt 11,1–12,4
+    _FILM_TRIPLETS = 12.5
+
     # Massenfaktor der Kette (Gegenprobe 55): 8/(z1²·g) statt des
     # Rayleigh-Werts der statischen Form (Parabel 4/3). Damit sind
     # statische Nachgiebigkeit UND Grundresonanz exakt, s. _derive_
@@ -7069,6 +7096,76 @@ class MicrophoneCapsule:
             neu += 1
         return neu
 
+    def _triplets_3d_vorab(self):
+        """(Unbekannte, Triplets) des 3D-Systems je Frequenz, gezählt aus
+        dem Gitter vor dem ersten Aufbau (Gegenprobe 80): die statischen
+        Einträge, die Lochzweitore (je Loch ein voller Block über beide
+        Fußabdrücke bzw. Fußabdruck und Sammelknoten) und
+        _FILM_TRIPLETS je Filmzelle."""
+        g = self._g3d
+        nf, NF = g["n_films"], g["NF"]
+        # + die Ringraumknoten des Randspalts (höchstens zwei)
+        N = nf * NF + g["n_mem"] * g["NM"] + g["n_nodes"] + 2
+        t = len(g["static"][0]) + self._FILM_TRIPLETS * nf * NF
+        if g["th_cells"] is not None:           # einteilig: Film 0 ↔ 1
+            t += sum((2 * c.size) ** 2 for c in g["th_cells"])
+        elif g["th_cf"] is not None:            # K67: Film 0/1 ↔ 2
+            t += sum((a.size + b.size) ** 2
+                     for a, b in zip(g["th_f"], g["th_cf"]))
+            t += sum((a.size + b.size) ** 2
+                     for a, b in zip(g["th_r"], g["th_cr"]))
+        else:                                   # Loch ↔ Sammelknoten
+            for cells in (g["th_f"] or []) + (g["th_r"] or []):
+                t += (cells.size + 1) ** 2
+        return N, float(t)
+
+    def _speicher_loesung_3d(self, t, n_s, n_lu):
+        """Spitzenspeicher einer 3D-Frequenz über dem Stand nach dem Bau
+        [Byte] aus Triplets ``t``, Einträgen von S ``n_s`` und von L+U
+        ``n_lu`` (Gegenprobe 80): der größere von Aufbau und Zerlegung."""
+        zerlegung = (self._SPEICHER_S * t + self._SPEICHER_ABS * n_s
+                     + self._SPEICHER_LU * n_lu + self._SPEICHER_FEST)
+        return float(max(self._SPEICHER_AUFBAU * t, zerlegung))
+
+    def speicher_3d(self):
+        """Arbeitsspeicher des 3D-Modells (Gegenprobe 80), None ohne 3D.
+
+        Rückgabe {'kapsel': Byte der 3D-Geometrie (Gitter, Fußabdrücke,
+        statische Einträge) — so viel hält jeder Prozess, der die Kapsel
+        baut; 'loesung': (untere, obere) Schätzung des zusätzlichen
+        Spitzenspeichers EINER Frequenz [Byte]; 'gezaehlt': ob die
+        Einträge aus einer schon gerechneten Zerlegung stammen}.
+
+        Den Spitzenspeicher bestimmt die LU-Zerlegung. Nach der ersten
+        Frequenz sind ihre Einträge gezählt (_lu_3d_groesse) und die
+        Bilanz trifft die gemessene Spitze auf wenige Prozent (untere =
+        obere Schätzung). Davor stehen die Triplets aus dem Gitter fest,
+        die Auffüllung der Zerlegung nur über das Füllgesetz
+        (_FUELL_K): die Spanne ist dann rund einen Faktor 2 breit."""
+        if self.squeeze_model != "3d":
+            return None
+
+        def _nbytes(x):
+            if isinstance(x, np.ndarray):
+                return x.nbytes
+            if isinstance(x, (list, tuple)):
+                return sum(_nbytes(v) for v in x)
+            if isinstance(x, dict):
+                return sum(_nbytes(v) for v in x.values())
+            return 0
+
+        kapsel = float(_nbytes(self._g3d))
+        groesse = getattr(self, "_lu_3d_groesse", None)
+        t = getattr(self, "_roh_3d", None)
+        if groesse is not None and t is not None:
+            _, n_s, n_lu = groesse
+            m = self._speicher_loesung_3d(t, n_s, n_lu)
+            return {"kapsel": kapsel, "loesung": (m, m), "gezaehlt": True}
+        N, t = self._triplets_3d_vorab()
+        lo, hi = (self._speicher_loesung_3d(
+            t, t, k * np.sqrt(t * N) * np.log2(N)) for k in self._FUELL_K)
+        return {"kapsel": kapsel, "loesung": (lo, hi), "gezaehlt": False}
+
     def _lu_solve_3d(self, S, rhs):
         """Löst das 3D-System S·x = rhs (Gegenprobe 57).
 
@@ -7088,7 +7185,12 @@ class MicrophoneCapsule:
         zählt das). Gemessen lag die symmetrische Zerlegung an allen
         Bauformen bei 10⁻¹⁵…10⁻¹⁴, die pivotisierende bei 10⁻¹²…10⁻¹⁰.
         ``_lu_3d_info`` hält Art, Rückwärtsfehler und Einträge der letzten
-        Zerlegung fest.
+        Zerlegung fest — die Einträge, die SuperLU für L und U speichert
+        (``SuperLU.nnz``). Bis Gegenprobe 80 wurden sie über ``lu.L`` und
+        ``lu.U`` gezählt; das legt beide Faktoren als Kopie an und hob den
+        Spitzenspeicher je Frequenz um die Hälfte (an `opti` fein +2 GB).
+        ``_lu_3d_groesse`` hält (Unbekannte, Einträge von S, Einträge von
+        L+U) für die Speicherbilanz (speicher_3d).
         """
         from scipy.sparse.linalg import splu
         self._lu_3d_count = getattr(self, "_lu_3d_count", 0) + 1
@@ -7110,15 +7212,19 @@ class MicrophoneCapsule:
                 x = lu.solve(rhs)
                 berr = _berr(x)
                 if np.all(np.isfinite(x)) and berr <= self._LU_BERR_MAX:
-                    self._lu_3d_info = ("symmetrisch", berr,
-                                        lu.L.nnz + lu.U.nnz)
+                    self._lu_3d_info = ("symmetrisch", berr, int(lu.nnz))
+                    self._lu_3d_groesse = (S.shape[0], S.nnz, int(lu.nnz))
                     return x
             except RuntimeError:             # Null auf der Diagonale
                 pass
+            # die verworfene Zerlegung vor der neuen freigeben (sonst lägen
+            # beide gleichzeitig im Speicher)
+            lu = None
             self._lu_3d_fallback = getattr(self, "_lu_3d_fallback", 0) + 1
         lu = splu(S)
         x = lu.solve(rhs)
-        self._lu_3d_info = ("pivotisiert", _berr(x), lu.L.nnz + lu.U.nnz)
+        self._lu_3d_info = ("pivotisiert", _berr(x), int(lu.nnz))
+        self._lu_3d_groesse = (S.shape[0], S.nnz, int(lu.nnz))
         return x
 
     def _solve_3d(self, omega, want_rear=False, weight="output",
@@ -7635,9 +7741,15 @@ class MicrophoneCapsule:
                 rows += [woff + midx]
                 cols += [woff + midx]
                 vals += [mterm * rhs_w]
+            # SPEICHER (Gegenprobe 80): Teillisten, Triplets und Filter-
+            # kopien werden freigegeben, sobald sie verbraucht sind — bis
+            # hier lagen sie während der ganzen LU-Zerlegung im Speicher
+            # (~95 Byte je Matrixeintrag, an `opti` fein 1,8 GB). Reihen-
+            # folge der Einträge und damit S bleiben bitgleich.
             R_ = np.concatenate(rows)
             C_ = np.concatenate(cols)
             V_ = np.concatenate(vals)
+            del rows, cols, vals
             if arch != "dual_diaphragm":
                 # Frontknoten-Zeile OHNE den Quellleitwert: ihr Produkt mit
                 # der Lösung ist der Fluss von der Quelle ins Netzwerk
@@ -7648,12 +7760,18 @@ class MicrophoneCapsule:
                 if Z_fr != 0.0:
                     d_n = 1.0 / Z_fr
                 else:
-                    R_, C_, V_ = R_[~i_n], C_[~i_n], V_[~i_n]
+                    i_n = ~i_n
+                    R_ = R_[i_n]
+                    C_ = C_[i_n]
+                    V_ = V_[i_n]
                     d_n = 1.0
+                del i_n
                 R_ = np.append(R_, off_n + 0)
                 C_ = np.append(C_, off_n + 0)
                 V_ = np.append(V_, complex(d_n))
             S = coo_matrix((V_, (R_, C_)), shape=(N_tot, N_tot)).tocsc()
+            self._roh_3d = R_.size          # Triplets vor dem Summieren
+            del R_, C_, V_
             rhs = np.zeros((N_tot, 2), dtype=complex)
             if arch == "dual_diaphragm":
                 rhs[off_n + 0, 0] = 1.0 / Z_ext_f    # p_front am Frontknoten

@@ -1658,6 +1658,40 @@ TR = {
         "en": "Start 3D calculation (about {min:.0f} min)",
         "de": "3D-Rechnung starten (etwa {min:.0f} min)",
     },
+    "warn_3d_mem_est": {
+        "en": "3D calculation paused: one frequency of this 3D model needs "
+              "an estimated {lo:.1f}–{hi:.1f} GB of memory (the range comes "
+              "from the hole pattern; the exact figure is known only after "
+              "the first frequency), but only {frei:.1f} GB can be used "
+              "safely. If memory runs out, the system terminates the app. "
+              "2D — or, on the fine grid, the coarse 3D grid — needs far "
+              "less.",
+        "de": "3D-Rechnung angehalten: Eine Frequenz dieses 3D-Modells "
+              "braucht schätzungsweise {lo:.1f}–{hi:.1f} GB Arbeitsspeicher "
+              "(die Spanne kommt vom Bohrbild; genau steht der Wert erst "
+              "nach der ersten Frequenz fest), sicher nutzbar sind aber nur "
+              "{frei:.1f} GB. Reicht der Speicher nicht, beendet das System "
+              "die App. 2D — oder, im feinen Gitter, das grobe 3D-Gitter — "
+              "braucht weit weniger.",
+    },
+    "warn_3d_mem_count": {
+        "en": "3D calculation paused: one frequency of this 3D model needs "
+              "about {hi:.1f} GB of memory (counted from the frequency "
+              "already computed), but only {frei:.1f} GB can be used "
+              "safely. If memory runs out, the system terminates the app. "
+              "2D — or, on the fine grid, the coarse 3D grid — needs far "
+              "less.",
+        "de": "3D-Rechnung angehalten: Eine Frequenz dieses 3D-Modells "
+              "braucht etwa {hi:.1f} GB Arbeitsspeicher (gezählt an der "
+              "schon gerechneten Frequenz), sicher nutzbar sind aber nur "
+              "{frei:.1f} GB. Reicht der Speicher nicht, beendet das System "
+              "die App. 2D — oder, im feinen Gitter, das grobe 3D-Gitter — "
+              "braucht weit weniger.",
+    },
+    "btn_3d_mem": {
+        "en": "Calculate anyway",
+        "de": "Trotzdem rechnen",
+    },
     "prog_build": {"en": "building model", "de": "Modell aufbauen"},
     "prog_par": {
         "en": "3D field model: {n} frequencies in {w} processes",

@@ -80,6 +80,10 @@ def _freier_speicher(wurzel="/sys/fs/cgroup", proc="/proc/self/cgroup",
     (Gegenprobe 75): das Kleinste aus MemAvailable und, für die cgroup des
     Prozesses und alle darüber, Grenze minus Belegung (v2: memory.max /
     memory.current, v1: memory.limit_in_bytes / memory.usage_in_bytes).
+    Die Belegung der cgroup zählt den Dateicache mit; dessen inaktiver
+    Teil (memory.stat: inactive_file, v1 total_inactive_file) wird vor
+    einer Speichernot verdrängt und zählt deshalb als frei (Gegenprobe
+    80: seit dort hält die App eine 3D-Rechnung an, die nicht passt).
     None, wenn nichts lesbar ist."""
     frei = []
     try:
@@ -91,19 +95,35 @@ def _freier_speicher(wurzel="/sys/fs/cgroup", proc="/proc/self/cgroup",
         pass
     for pfad in _cgroup_pfade(proc, "memory"):
         rel = pfad.lstrip("/")
-        for ordner, grenze, belegt in (
-                (os.path.join(wurzel, rel), "memory.max", "memory.current"),
+        for ordner, grenze, belegt, cache in (
+                (os.path.join(wurzel, rel), "memory.max", "memory.current",
+                 "inactive_file"),
                 (os.path.join(wurzel, "memory", rel),
-                 "memory.limit_in_bytes", "memory.usage_in_bytes")):
+                 "memory.limit_in_bytes", "memory.usage_in_bytes",
+                 "total_inactive_file")):
             try:
                 with open(os.path.join(ordner, grenze)) as fg, \
                         open(os.path.join(ordner, belegt)) as fb:
                     g, b = fg.read().strip(), int(fb.read())
                 if g != "max" and int(g) < 1 << 60:   # v1: "keine Grenze"
-                    frei.append(int(g) - b)
+                    frei.append(int(g) - b + _cgroup_cache(ordner, cache, b))
             except (OSError, ValueError):
                 pass
     return max(0, min(frei)) if frei else None
+
+
+def _cgroup_cache(ordner, schluessel, belegt):
+    """Verdrängbarer Dateicache einer cgroup [Byte] aus memory.stat
+    (höchstens die Belegung), 0 ohne lesbaren Eintrag."""
+    try:
+        with open(os.path.join(ordner, "memory.stat")) as fh:
+            for zeile in fh:
+                teile = zeile.split()
+                if len(teile) == 2 and teile[0] == schluessel:
+                    return max(0, min(int(teile[1]), belegt))
+    except (OSError, ValueError):
+        pass
+    return 0
 
 
 def _thread_vorgabe(kerne, sichtbar):
@@ -1208,9 +1228,15 @@ def _frequenzplan(p):
                                      np.array(extra + [1000.0])]))
 
 
-# Spitzenspeicher eines Arbeiterprozesses im 3D-Modell [Byte]: gemessen an
-# der K67 2,1 GB (feines Gitter, ~1 GB grob), mit Reserve
-_SPEICHER_3D = {"fine": 2.5e9, "coarse": 1.2e9}
+# Speicher eines Arbeiterprozesses im 3D-Modell (Gegenprobe 80): Python,
+# NumPy/SciPy und die Kapsel außerhalb des 3D-Gitters [Byte] (gemessen
+# 0,09–0,23 GB); dazu kommen Gitter und Spitze einer Frequenz aus
+# MicrophoneCapsule.speicher_3d. Bis Gegenprobe 80 galten fest 2,5 GB
+# fein und 1,2 GB grob — gemessen an der K67, während `opti` fein 6,5 GB
+# brauchte.
+_ARBEITER_GRUND = 0.3e9
+# freizuhaltender Speicher für den Hauptprozess (Ergebnisse, Diagramme)
+_RESERVE_HAUPT = 0.5e9
 # Frequenzen je Auftrag an einen Arbeiter (Lastverteilung)
 _AUFTRAG_3D = 2
 
@@ -1218,18 +1244,42 @@ _AUFTRAG_3D = 2
 def _prozesse_3d(capsule, kerne=None, frei=None):
     """Wie viele Arbeiterprozesse die 3D-Frequenzen rechnen dürfen
     (Gegenprobe 75): so viele, wie Kerne (CPU-Quote) UND freier Speicher
-    (je Prozess _SPEICHER_3D, dazu 0,5 GB für den Hauptprozess) erlauben.
-    In der Streamlit Cloud (höchstens 2 Kerne, 2,7 GB) bleibt es bei
-    einem — dort rechnet die App wie bisher im eigenen Prozess."""
+    erlauben — je Prozess _ARBEITER_GRUND, das 3D-Gitter der Kapsel und
+    die obere Schätzung der Spitze einer Frequenz (Gegenprobe 80; nach der
+    ersten gerechneten Frequenz gezählt statt geschätzt), dazu
+    _RESERVE_HAUPT für den Hauptprozess. In der Streamlit Cloud
+    (höchstens 2 Kerne, 2,7 GB) bleibt es bei einem — dort rechnet die
+    App wie bisher im eigenen Prozess."""
     if kerne is None:
         kerne = _erlaubte_kerne() or float(os.cpu_count() or 1)
     if frei is None:
         frei = _freier_speicher()
-    if frei is None:
+    sp = (capsule.speicher_3d() if hasattr(capsule, "speicher_3d")
+          else None)
+    if frei is None or sp is None:
         return 1
-    je = _SPEICHER_3D.get(getattr(capsule, "grid_3d", "fine"),
-                          _SPEICHER_3D["fine"])
-    return max(1, min(int(kerne), int((frei - 0.5e9) // je)))
+    je = _ARBEITER_GRUND + sp["kapsel"] + sp["loesung"][1]
+    return max(1, min(int(kerne), int((frei - _RESERVE_HAUPT) // je)))
+
+
+def _speicher_knapp_3d(params, capsule, frei=None):
+    """Passt eine 3D-Frequenz in den freien Speicher (Gegenprobe 80)?
+    Fehlen der Kapsel noch Frequenzen und übersteigt die obere Schätzung
+    der Spitze einer Frequenz den freien Speicher abzüglich
+    _RESERVE_HAUPT, die Angaben für die Warnung {'lo', 'hi', 'frei'
+    [Byte], 'gezaehlt'}; sonst None — auch, wenn der freie Speicher
+    nicht lesbar ist (dann warnt nichts, wie bisher)."""
+    sp = (capsule.speicher_3d() if hasattr(capsule, "speicher_3d")
+          else None)
+    if sp is None or not _fehlende_3d(params, capsule):
+        return None
+    if frei is None:
+        frei = _freier_speicher()
+    if frei is None or sp["loesung"][1] <= frei - _RESERVE_HAUPT:
+        return None
+    lo, hi = sp["loesung"]
+    return {"lo": lo, "hi": hi, "frei": max(0.0, frei - _RESERVE_HAUPT),
+            "gezaehlt": sp["gezaehlt"]}
 
 
 def _fehlende_3d(params, capsule):
@@ -2241,6 +2291,23 @@ def _hauptbereich():
             if (capsule.squeeze_model == "3d"
                     and type(capsule) is MicrophoneCapsule
                     and st.session_state.get("_3d_freigabe") != _cache_key):
+                # Speicher (Gegenprobe 80): passt schon EINE Frequenz nicht
+                # sicher in den freien Speicher, rechnet die App nicht von
+                # selbst — auch die Zeitmessung nicht, denn sie ist eine
+                # volle Frequenz. Reicht der Speicher nicht, beendet das
+                # System die App (Streamlit Cloud: 2,7 GB).
+                _knapp = _speicher_knapp_3d(params, capsule)
+                if _knapp is not None:
+                    _prog_slot.empty()
+                    st.warning(tr("warn_3d_mem_count" if _knapp["gezaehlt"]
+                                  else "warn_3d_mem_est",
+                                  lo=_knapp["lo"] / 1e9,
+                                  hi=_knapp["hi"] / 1e9,
+                                  frei=_knapp["frei"] / 1e9))
+                    st.button(tr("btn_3d_mem"), key="btn_3d_mem",
+                              on_click=lambda k=_cache_key:
+                              st.session_state.update(_3d_freigabe=k))
+                    st.stop()
                 _n3, _t3, _w3, _s3 = _schaetze_3d(params, capsule,
                                                   _show_progress)
                 if _s3 > _RUECKFRAGE_3D_S:

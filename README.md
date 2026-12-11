@@ -749,6 +749,10 @@ Messungen der realen Kapsel.
     Lochlage.
   - **3D in der Streamlit Cloud** bleibt langsam (~10–13 s je Frequenz
     fein, ein Prozess); die App sagt es jetzt vorher an (Gegenprobe 78).
+  - **Speicherbedarf vor der ersten 3D-Frequenz** nur als Spanne (etwa
+    Faktor 2, aus dem Füllgesetz, Gegenprobe 80); erst die erste
+    Frequenz zählt ihn. In der Streamlit Cloud kann die App deshalb
+    auch eine Rechnung anhalten, die gepasst hätte (ein Klick).
 - Laufzeit: die BEM-Proben 41, 43, 44, 26 und 21 brauchen etwa 117 der
   316 s Rechenzeit; Gegenprobe 41 allein (54 s) ist die Untergrenze des
   parallelen Laufs. Eine wiederverwendete BEM-Körperlösung (wie beim
@@ -3299,7 +3303,8 @@ eigenen Gewichten. Geprüft:
 ### 3D-Lösungen je Frequenz: gespeichert und parallel (Gegenprobe 75)
 
 Jede Frequenz der 3D-Feldlösung ist ein eigenes System (Aufbau +
-LU-Zerlegung; feines K67-Gitter ~12 s, ~2,1 GB). Die Kapsel bewahrt ihre
+LU-Zerlegung; feines K67-Gitter ~12 s, ~2,1 GB, seit Gegenprobe 80
+1,3 GB). Die Kapsel bewahrt ihre
 Lösungen seit Gegenprobe 56 auf, ~1 kB je Frequenz, aber nur solange das
 Objekt lebt. Die gespeicherte Voreinstellung (400 Punkte, 6
 Richtfrequenzen, 1 kHz: 407 Lösungen) rechnete deshalb schon bei einer
@@ -3317,9 +3322,10 @@ weiteren Richtfrequenz alles neu (~85 min). Neu:
   Kapsel (40 Kapseln): ein Neuladen der Seite rechnet sie nicht neu.
 - Parallel: `_vorrechnen_3d` verteilt die fehlenden Frequenzen des
   Frequenzplans auf Arbeiterprozesse (`spawn`, ein BLAS-Faden je
-  Prozess), so viele wie CPU-Quote und freier Speicher erlauben (je
-  Prozess 2,5 GB fein, 1,2 GB grob, aus MemAvailable und den
-  cgroup-Grenzen). In der Streamlit Cloud (2 Kerne, ≤ 2,7 GB) bleibt es
+  Prozess), so viele wie CPU-Quote und freier Speicher erlauben (freier
+  Speicher aus MemAvailable und den cgroup-Grenzen; je Prozess bis
+  Gegenprobe 80 fest 2,5 GB fein und 1,2 GB grob, seither der Bedarf
+  der Kapsel). In der Streamlit Cloud (2 Kerne, ≤ 2,7 GB) bleibt es
   bei einem Prozess, dort rechnet die App wie bisher. Gemessen (Audit):
   3,0 statt 10,4 s je Frequenz auf 4 Kernen. Die Arbeiter rechnen mit
   einem Faden: gegen vier Fäden ~1e-8 relativ (Gegenprobe 63 f). Ein
@@ -3598,6 +3604,107 @@ Keine Schwelle wurde gelockert.
 **K103-Demo nachgestimmt:** Spacer 50 → 80 µm (Laufzeitverhältnis 1,04,
 Null bei 180°, 1 kHz −23,2 dB). Die übrigen Beispiele rechnen 2D und
 sind nur über den Randdruck berührt.
+
+### Arbeitsspeicher des 3D-Modells (Gegenprobe 80)
+
+**Was falsch war.** Die App plante je 3D-Arbeiterprozess fest 2,5 GB
+(fein) bzw. 1,2 GB (grob), gemessen an der K67. Gemessen je Frequenz in
+einem frischen Prozess wie die Arbeiter (Spitze, GB):
+
+| Projekt | fein vorher | fein jetzt | grob vorher | grob jetzt |
+|---|---|---|---|---|
+| `opti` | 6,53 | 3,43 | 1,87 | 1,10 |
+| `cardiodtest`, `u87_k67_projekt` | 3,30 | 1,88 | 0,67 | 0,43 |
+| Voreinstellung, beide K67-Experimente | 2,10 | 1,30 | 0,49 | 0,35 |
+| Debenham | 1,08 | 0,70 | 0,20 | 0,16 |
+| K103-Demo, beide B&K 4134 | 0,31–0,46 | 0,24–0,32 | 0,14–0,17 | 0,12–0,14 |
+
+Auf 16 GB mit 4 Kernen startete die App vier Arbeiter, bei `opti` fein
+zusammen ~26 GB. In der Streamlit Cloud (2,7 GB, ein Prozess) hätte
+schon eine Frequenz von `opti`, `cardiodtest` oder `u87_k67_projekt`
+fein die App beendet. Die Frequenz ändert den Bedarf nicht (20 Hz,
+1 kHz, 20 kHz gleich), die Zahl der BLAS-Fäden auch nicht.
+
+**Wohin der Speicher ging.** Die Spitze setzt die LU-Zerlegung (je
+gespeichertem Eintrag von L+U ~20 Byte; `opti` fein 105 Mio. Einträge).
+Ein großer Teil kam aber dazu und war vermeidbar:
+- Teillisten, Triplets und Filterkopien des Matrixaufbaus (~95 Byte je
+  Eintrag von S) lagen während der ganzen Zerlegung im Speicher (`opti`
+  fein 1,8 GB). Jetzt werden sie freigegeben, sobald S steht.
+- `_lu_3d_info` zählte die Einträge über `lu.L.nnz + lu.U.nnz`. Das legt
+  beide Faktoren als Kopie an (`opti` fein +2 GB). Jetzt zählt
+  `SuperLU.nnz`: die Einträge, die SuperLU tatsächlich hält (mit den
+  Füllnullen der Superknoten 3–19 % mehr als L+U).
+- Scheitert die symmetrische Zerlegung, wird sie vor der pivotisierenden
+  freigegeben (sonst lägen beide gleichzeitig im Speicher).
+
+Die Ergebnisse sind bitgleich zum Stand davor (5 Bauformen, 20 Hz,
+1 kHz und 20 kHz, beide Gewichte, gleiche Rückwärtsfehler).
+
+**Bilanz (`speicher_3d`).** Spitze einer Frequenz über dem Stand nach dem
+Bau: das Größere aus dem Aufbau (70 Byte je Triplet, gemessen 43–67)
+und der Zerlegung (S 20 Byte je Triplet, |S| für die
+Rückwärtsfehlerprüfung 12 Byte je Eintrag, L+U 20 Byte je Eintrag, dazu
+40 MB für die SciPy-Module und Arbeitsfelder). Die Byte je Eintrag
+kommen aus den Speicherformaten (komplexer Wert 16 B, Index 4 B; S
+behält die Puffer in Triplet-Größe, weil SciPy erst unter halber
+Füllung verdichtet). Nach der ersten Frequenz sind die Einträge gezählt,
+und die Bilanz trifft die gemessene Spitze auf 0–8 % (über 0,1 GB;
+darunter höchstens 35 MB darüber). Der pivotisierende Rückfall der
+Zerlegung (Gegenprobe 57, an keinem Beispiel nötig) füllt ein
+Vielfaches; tritt er ein, zählt die Bilanz danach seine Einträge, die
+Vorab-Schätzung kennt ihn nicht.
+
+**Vor der ersten Frequenz** steht nur die Zahl der Triplets fest: aus dem
+Gitter (statische Einträge, Lochzweitore, 12,5 je Filmzelle) 0,4–5 %
+über der gezählten. Die Auffüllung der Zerlegung kennt erst SuperLU.
+SciPy bietet keine rein symbolische Zerlegung, und eine reelle
+Probezerlegung mit demselben Muster kostete gemessen die Hälfte der
+Zeit und des Speichers der echten. Geschätzt wird deshalb mit dem
+Füllgesetz zweidimensionaler Gitter, nnz(L+U) = k·√(T·N)·log₂N (T
+Triplets, N Unbekannte). k hängt vom Bohrbild ab: an allen
+Beispielprojekten (fein und grob) 1,37 (B&K 4134 fein, Löcher am
+Sammelknoten) bis 2,70 (`opti` grob, Mündungsblöcke über 27 % der
+Filmzellen). Die Spanne `_FUELL_K` = 1,2…3,0 trägt 10 % Rand; vorab ist
+die Bilanz also nur auf etwa einen Faktor 2 genau. Das ist eine an den
+Beispielen gemessene Spanne, keine Schranke: ein Bohrbild mit noch
+dichteren Mündungsblöcken kann darüber liegen. Angepasste Formeln mit
+weiteren Größen (Fußabdrücke der Mündungen) kamen an den 14 Fällen auf
+±23 % statt ±40 %, aber mit drei frei angepassten Exponenten an 14
+Punkten. Das Füllgesetz hat eine physikalische Form und eine
+Konstante; deshalb gilt es.
+
+**In der App.**
+- Prozesse: je Arbeiter 0,3 GB Grund (Python, NumPy/SciPy und die
+  Kapsel außerhalb des 3D-Gitters; gemessen 0,09–0,23 GB) + 3D-Gitter +
+  obere Schätzung der Spitze, dazu 0,5 GB für den Hauptprozess. Nach der
+  Zeitmessung (Gegenprobe 78) ist die Spitze gezählt.
+- Passt die obere Schätzung nicht in den freien Speicher abzüglich
+  0,5 GB, rechnet die App nicht von selbst, auch die Zeitmessung nicht
+  (sie ist eine volle Frequenz). Sie zeigt den Bedarf (vor der ersten
+  Frequenz als Spanne, danach gezählt) und den nutzbaren Speicher. Sie
+  nennt, was weniger braucht (2D, im feinen Gitter das grobe), und
+  rechnet erst auf Knopfdruck.
+- Der freie Speicher zählt den inaktiven Dateicache der cgroup
+  (`memory.stat`) als frei: Das System verdrängt ihn vor einer
+  Speichernot, und ohne ihn hätte die App Rechnungen angehalten, die
+  passen.
+
+**Geprüft (Gegenprobe 80):**
+- a) In frischen Prozessen wie die Arbeiter (B&K 4134, Debenham und
+  K103 fein, `cardiodtest` und `opti` grob): Die gezählte Bilanz liegt
+  −3…+15 % an der gemessenen Spitze (gemessen +6…+8 %). Die
+  Vorab-Spanne enthält sie, die Triplets vorab liegen 0…6 % über den
+  gezählten. Grund + Gitter + Spitze deckt den ganzen Arbeiter. Kehrten
+  die Kopien zurück, läge die Messung um die Hälfte über der Bilanz.
+- b) App: Die Grenze liegt an der oberen Schätzung; nach einer Frequenz
+  ist die Spitze gezählt und liegt in der Vorab-Spanne. Ohne fehlende
+  Frequenz gibt es nichts anzuhalten. Über dem freien Speicher zeigt die
+  App Warnung und Knopf, ohne Zeitmessung und ohne Ergebnisse.
+- Gegenprobe 75 b prüft die Prozesszahl jetzt mit dem Bedarf der Kapsel
+  statt der festen Werte, dazu den Dateicache der cgroup (v1 und v2).
+
+Keine Schwelle wurde gelockert.
 
 ## Verlustmechanismen (vollständig erfasst)
 
