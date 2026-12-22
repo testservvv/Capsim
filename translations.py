@@ -1545,17 +1545,42 @@ TR = {
               "den Endstand gedacht, mit wenigen Frequenzpunkten. Nur mit "
               "dem 3D-Feldmodell wirksam.",
     },
+    "lbl_interpol": {
+        "en": "Interpolate 3D frequencies",
+        "de": "3D-Frequenzen interpolieren",
+    },
+    "help_interpol": {
+        "en": "On (default): the app computes only as many frequencies as "
+              "needed and interpolates the rest with a rational function. "
+              "It does not guess whether that is enough: in every round "
+              "freshly computed control frequencies are compared with the "
+              "prediction, and only when they agree to 0.1 % (0.009 dB) "
+              "twice in a row does it stop. The number of computed "
+              "frequencies and the measured deviation are shown above the "
+              "results. If the limit is not reached, every frequency is "
+              "computed. Off: every frequency is computed individually; "
+              "those already computed are reused, interpolated values "
+              "never. Only active with the 3D field model.",
+        "de": "An (Standard): Die App rechnet nur so viele Frequenzen wie "
+              "nötig und interpoliert den Rest mit einer rationalen "
+              "Funktion. Ob das reicht, schätzt sie nicht: In jeder Runde "
+              "vergleicht sie frisch gerechnete Kontrollfrequenzen mit der "
+              "Vorhersage und hört erst auf, wenn beide zweimal "
+              "nacheinander auf 0,1 % (0,009 dB) übereinstimmen. Die Zahl "
+              "der gerechneten Frequenzen und die gemessene Abweichung "
+              "stehen über den Ergebnissen. Wird die Grenze nicht erreicht, "
+              "rechnet sie jede Frequenz. Aus: Jede Frequenz wird einzeln "
+              "gerechnet; schon gerechnete werden weiterverwendet, "
+              "interpolierte Werte nie. Nur mit dem 3D-Feldmodell aktiv.",
+    },
     "cap_grid_fine": {
-        "en": "⏳ Fine grid: 2–6× the cells, measured 1.5–25× the "
-              "computing time per frequency point (e.g. one-piece "
-              "electrode ~20 s, K67 type ~35 s per point on one core) and "
-              "up to a few GB of memory. Keep frequency points low; the "
-              "result is cached per parameter set.",
-        "de": "⏳ Feines Gitter: 2- bis 6-mal so viele Zellen, gemessen "
-              "1,5- bis 25-fache Rechenzeit je Frequenzpunkt (z. B. "
-              "einteilige Elektrode ~20 s, K67-Typ ~35 s je Punkt auf "
-              "einem Kern) und bis zu einige GB Speicher. Frequenzpunkte "
-              "klein halten; das Ergebnis wird je Parametersatz gecacht.",
+        "en": "⏳ Fine grid: 2–6× the cells, about 0.3–3 s per computed "
+              "frequency on one core (K67 type ~2 s) and up to about "
+              "0.6 GB of memory. The result is cached per parameter set.",
+        "de": "⏳ Feines Gitter: 2- bis 6-mal so viele Zellen, etwa "
+              "0,3–3 s je gerechneter Frequenz auf einem Kern (K67-Typ "
+              "~2 s) und bis zu etwa 0,6 GB Speicher. Das Ergebnis wird "
+              "je Parametersatz gespeichert.",
     },
     "lbl_rot_auto": {
         "en": "Half rotation automatic (half hole pitch)",
@@ -1592,19 +1617,17 @@ TR = {
               "K67.",
     },
     "cap_3d": {
-        "en": "⏳ 3D performs one LU factorization per frequency point "
-              "(one-piece ~24,000 unknowns, ~0.5 s; dual backplate and "
-              "K67 type with a second or third film ~1.5–2 s). "
-              "Recommendation: frequency points ≤ 150. "
-              "Results are cached per parameter set — reruns without "
-              "changes are instant.",
-        "de": "⏳ 3D rechnet je Frequenzpunkt eine LU-Faktori"
-              "sierung (einteilig ~24 000 Unbekannte, ~0,5 s; "
-              "Doppel-Backplate und K67-Typ mit zweitem oder "
-              "drittem Film ~1,5–2 s). Empfehlung: Frequenz"
-              "punkte ≤ 150. Ergebnisse werden je "
-              "Parametersatz gecacht — Reruns ohne Änderung "
-              "sind sofort da.",
+        "en": "⏳ 3D solves one large system of equations per computed "
+              "frequency (coarse grid ~0.1–1 s, fine ~0.3–3 s). With "
+              "interpolation usually 25–140 computed frequencies suffice, "
+              "however many points are shown. Results are cached per "
+              "parameter set — reruns without changes are instant.",
+        "de": "⏳ 3D löst je gerechneter Frequenz ein großes "
+              "Gleichungssystem (grobes Gitter ~0,1–1 s, feines ~0,3–3 s). "
+              "Mit Interpolation reichen meist 25–140 gerechnete "
+              "Frequenzen, egal wie viele Punkte angezeigt werden. "
+              "Ergebnisse werden je Parametersatz gespeichert — ein neuer "
+              "Lauf ohne Änderung ist sofort da.",
     },
 
     # ------------------------- Simulation -------------------------------
@@ -1627,6 +1650,20 @@ TR = {
     "prog_fmt_eta": {
         "en": "⚙️ Computing — {label} … {pct:.0f} % · about {eta} left",
         "de": "⚙️ Berechnung — {label} … {pct:.0f} % · noch etwa {eta}",
+    },
+    "prog_fmt_offen": {
+        "en": "⚙️ Computing — {label} …",
+        "de": "⚙️ Berechnung — {label} …",
+    },
+    "prog_interpol_start": {
+        "en": "3D field model: computing the first frequencies",
+        "de": "3D-Feldmodell: erste Frequenzen rechnen",
+    },
+    "prog_interpol": {
+        "en": "3D field model: {n} frequencies computed, deviation of the "
+              "interpolation {pct} % (target 0.1 %)",
+        "de": "3D-Feldmodell: {n} Frequenzen gerechnet, Abweichung der "
+              "Interpolation {pct} % (Ziel 0,1 %)",
     },
     "prog_3d_probe": {
         "en": "3D field model: timing one frequency",
@@ -1653,6 +1690,20 @@ TR = {
               "parallel — zusammen etwa {min:.0f} min. Weniger Punkte "
               "(Simulation), weniger Richtfrequenzen oder das grobe Gitter "
               "verkürzen das.",
+    },
+    "info_3d_estimate_interpol": {
+        "en": "3D calculation: {n} frequencies are still missing. With "
+              "interpolation usually {lo}–{hi} of them have to be computed, "
+              "about {t:.1f} s each (just measured on this computer; "
+              "processes in parallel: {w}) — together about "
+              "{min_lo:.1f}–{min_hi:.1f} min. How many it takes is only "
+              "known at the end. The coarse grid shortens it.",
+        "de": "3D-Rechnung: {n} Frequenzen fehlen noch. Mit Interpolation "
+              "müssen davon meist {lo}–{hi} gerechnet werden, je etwa "
+              "{t:.1f} s (eben auf diesem Rechner gemessen; Prozesse "
+              "parallel: {w}) — zusammen etwa {min_lo:.1f}–{min_hi:.1f} min. "
+              "Wie viele es werden, steht erst am Ende fest. Das grobe "
+              "Gitter verkürzt das.",
     },
     "btn_3d_start": {
         "en": "Start 3D calculation (about {min:.0f} min)",
@@ -1945,6 +1996,26 @@ TR = {
               "Kapsel auf diesem Server übernommen; gerechnet wurden nur die "
               "übrigen.",
     },
+    "cap_interpol": {
+        "en": "3D field model: {n} of {plan} frequencies computed, the rest "
+              "interpolated. Deviation measured at the last {k} control "
+              "frequencies: at most {pct:.2g} % ({db:.2g} dB). To compute "
+              "every frequency, switch off “Interpolate 3D frequencies”.",
+        "de": "3D-Feldmodell: {n} von {plan} Frequenzen gerechnet, der Rest "
+              "interpoliert. An den letzten {k} Kontrollfrequenzen gemessene "
+              "Abweichung: höchstens {pct:.2g} % ({db:.2g} dB). Um jede "
+              "Frequenz zu rechnen, „3D-Frequenzen interpolieren“ "
+              "ausschalten.",
+    },
+    "info_interpol_failed": {
+        "en": "3D field model: the interpolation did not reach its limit of "
+              "0.1 % — all {plan} frequencies were computed individually. "
+              "The results are not affected, only the computing time.",
+        "de": "3D-Feldmodell: Die Interpolation hat ihre Grenze von 0,1 % "
+              "nicht erreicht — alle {plan} Frequenzen wurden einzeln "
+              "gerechnet. Die Ergebnisse sind davon nicht betroffen, nur die "
+              "Rechenzeit.",
+    },
     "cap_3d_parallel": {
         "en": "3D field model: {n} frequencies computed in parallel in {w} "
               "processes.",
@@ -1954,30 +2025,33 @@ TR = {
     "info_default_stale": {
         "en": "The stored results of the default model no longer match "
               "the model code. Regenerate them with `python "
-              "voreinstellung.py` (~1.5 h) and push them — or compute the "
-              "default here (fine 3D field model, over an hour). For quick "
-              "results choose 2D in the sidebar.",
+              "voreinstellung.py` (a few minutes) and push them — or compute "
+              "the default here (fine 3D field model: minutes with "
+              "interpolation, much longer without). For quick results "
+              "choose 2D in the sidebar.",
         "de": "Die gespeicherten Ergebnisse der Voreinstellung passen nicht "
               "mehr zum Modellcode. Neu erzeugen mit `python "
-              "voreinstellung.py` (~1,5 h) und pushen — oder die "
-              "Voreinstellung hier rechnen (feines 3D-Feldmodell, über eine "
-              "Stunde). Für schnelle Ergebnisse in der Seitenleiste 2D "
-              "wählen.",
+              "voreinstellung.py` (einige Minuten) und pushen — oder die "
+              "Voreinstellung hier rechnen (feines 3D-Feldmodell: Minuten "
+              "mit Interpolation, ohne deutlich länger). Für schnelle "
+              "Ergebnisse in der Seitenleiste 2D wählen.",
     },
     "info_default_missing": {
         "en": "No usable stored results for the default model. Generate "
-              "them with `python voreinstellung.py` (~1.5 h) — or compute "
-              "the default here (fine 3D field model, over an hour). For "
-              "quick results choose 2D in the sidebar.",
+              "them with `python voreinstellung.py` (a few minutes) — or "
+              "compute the default here (fine 3D field model: minutes with "
+              "interpolation, much longer without). For quick results "
+              "choose 2D in the sidebar.",
         "de": "Keine passenden gespeicherten Ergebnisse für die "
               "Voreinstellung. Erzeugen mit `python voreinstellung.py` "
-              "(~1,5 h) — oder die Voreinstellung hier rechnen (feines "
-              "3D-Feldmodell, über eine Stunde). Für schnelle Ergebnisse in "
-              "der Seitenleiste 2D wählen.",
+              "(einige Minuten) — oder die Voreinstellung hier rechnen "
+              "(feines 3D-Feldmodell: Minuten mit Interpolation, ohne "
+              "deutlich länger). Für schnelle Ergebnisse in der "
+              "Seitenleiste 2D wählen.",
     },
     "btn_default_compute": {
-        "en": "Compute the default now (over an hour)",
-        "de": "Voreinstellung jetzt rechnen (über eine Stunde)",
+        "en": "Compute the default now (minutes)",
+        "de": "Voreinstellung jetzt rechnen (Minuten)",
     },
     "info_no_dr": {
         "en": "Rear side closed (pressure transducer) — there is no "

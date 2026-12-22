@@ -10,7 +10,7 @@ Kondensatormikrofonkapsel mit Streamlit-Oberfläche.
 | `microphone_capsule.py` | Physik-Klasse `MicrophoneCapsule` (ABCD-Kettenmatrizen, Zwikker–Kosten-Lochimpedanzen, Spaltfeld geschlossen bei gleichverteilten Löchern (1D) **oder** 2D-Reynolds-Feldmodell auf dem Radialgitter **oder** 3D-(r,φ)-Feldlöser mit diskreten Löchern, elektrostatische Wandlung mit Pull-in, Gehäusebeugung); `python microphone_capsule.py` startet den Selbsttest |
 | `app.py` | Streamlit-GUI: Parameter-Seitenleiste, Bode-Plot, Polardiagramm, Projekt speichern/laden (JSON), CSV-Export |
 | `translations.py` | Übersetzungstabelle der GUI (Englisch/Deutsch) |
-| `voreinstellung.py`, `assets/voreinstellung.json` | Gespeicherte Ergebnisse und Kennwerte der App-Voreinstellung (feines 3D, ~1,5 h Rechenzeit) mit Fingerabdruck; `python voreinstellung.py` erzeugt sie neu (Gegenprobe 63 f) |
+| `voreinstellung.py`, `assets/voreinstellung.json` | Gespeicherte Ergebnisse und Kennwerte der App-Voreinstellung (feines 3D, auf 4 Kernen ~4 min Rechenzeit) mit Fingerabdruck; `python voreinstellung.py` erzeugt sie neu (Gegenprobe 63 f) |
 | `tests/` | Die Gegenproben (pytest), thematisch gruppiert; `basis.py` hält die gemeinsamen Referenzkapseln und Messdaten, `conftest.py` die Fixtures, `stand.py` und `basis_werte.json` die Stand-Werte und Sperrklinken, `stokes_zelle.py` und `stokes_eben.py` die Referenzlöser der Spalt-Mündung (Gegenprobe 67), `potential3d.py` den 3D-Gegenlöser für den Front-Rück-Weg nicht achsensymmetrischer Montagen (Offene Punkte 9), `querweg_fd.py` den Differenzenlöser für den Querweg im Zwischenspalt (Gegenprobe 76) |
 | `.github/workflows/gegenproben.yml` | Testlauf bei jedem Push: alle Gegenproben mit den neuesten Versionen, die App-Proben mit den Mindestversionen aus `requirements.txt` |
 
@@ -116,10 +116,11 @@ gerechnet werden (umschaltbar per `squeeze_model` bzw. GUI-Schalter):
   Grenzfälle einteilig ≡ zweiteilig-ausgerichtet (5-µm-Spalt, 2 %) und
   Stufenbohrung → glatte Bohrung (winzige Senkung, 0,8 %) sowie die
   Gültigkeits-Gatter im Testlauf. DEUTLICH langsamer als 1D/2D (eine
-  LU-Zerlegung je Frequenzpunkt, auf einem Kern gemessen: einteilig
-  ~24 000 Unbekannte, ~0,5 s; Doppel-Backplate und K67-Typ mit zweitem
-  bzw. drittem Film ~1,5–2 s; feines Gitter bis ~2 s; vor Gegenprobe 57
-  das 4- bis 100-Fache) — in der GUI die Frequenzpunkte reduzieren. Jede Frequenz wird je
+  LU-Zerlegung je gerechneter Frequenz, auf einem Kern grob ~0,1–1 s,
+  fein ~0,3–3 s; s. Gegenprobe 81). Von einem langen Frequenzplan rechnet
+  die GUI deshalb nur so viele Frequenzen, bis Kontrollfrequenzen passen,
+  und interpoliert den Rest (Schalter „3D-Frequenzen interpolieren“,
+  Gegenprobe 82). Jede Frequenz wird je
   Kapsel nur einmal gelöst (Gegenprobe 56): Richtdiagramm,
   Empfindlichkeit, Laufzeit-Diagnose und `summary()` teilen sich die
   Lösung, und in der GUI kostet eine zusätzliche Richtfrequenz nur ihre
@@ -236,13 +237,13 @@ streamlit run app.py
 ```
 
 Die App startet mit der experimentellen K67 (45 µm Zwischenspalt) im
-feinen 3D-Feldmodell. Deren Rechnung dauert ~1,5 h; die App zeigt
+feinen 3D-Feldmodell. Deren Rechnung dauert Minuten; die App zeigt
 deshalb gespeicherte Ergebnisse, solange Modellcode und Parameter dazu
 passen (s. „Gespeicherte Voreinstellung (Gegenprobe 63 f)“). Nach jeder
 Änderung am Modellcode neu erzeugen:
 
 ```bash
-python voreinstellung.py      # ~1,5 h, schreibt assets/voreinstellung.json
+python voreinstellung.py      # ~4 min auf 4 Kernen, schreibt assets/voreinstellung.json
 ```
 
 Die Gegenproben in `tests/` laufen lassen (das Physikmodell;
@@ -267,7 +268,7 @@ Markierungen: `slow` (über etwa 10 s), `feld3d` (3D-Feldlöser), `bem`
 Klassenschalter wie `MicrophoneCapsule._MASS_EXACT` werden nach jedem
 Test zurückgesetzt, auch wenn er scheitert.
 
-Laufzeit auf 4 Kernen: alle Gegenproben knapp 4 Minuten, die schnelle
+Laufzeit auf 4 Kernen: alle Gegenproben gut 3 Minuten, die schnelle
 Stufe ohne die `slow`-Proben (32, 41, 43, 57, 60, 64, 66b, 67, 68 und
 70 im 3D-Löser) gut 2 Minuten (gemessen in einer Cloud-Sitzung). Vor Gegenprobe 57 (LU-Zerlegung des 3D-Lösers) waren es knapp
 3 Minuten. Die Gegenproben 22, 23 und 48 sind
@@ -747,8 +748,18 @@ Messungen der realen Kapsel.
     Platte ist kreisweise um eine halbe Teilung verdreht (Konvention,
     ohne direkte Kopplung der Filme); Überlappungen dort meldet die
     Lochlage.
-  - **3D in der Streamlit Cloud** bleibt langsam (~10–13 s je Frequenz
-    fein, ein Prozess); die App sagt es jetzt vorher an (Gegenprobe 78).
+  - **3D in der Streamlit Cloud** (ein Prozess) ist seit den
+    Gegenproben 81 und 82 eine Sache von Minuten statt über einer Stunde
+    (aus den Zeiten hier geschätzt, dort nicht gemessen); die App sagt
+    die Dauer vorher an (Gegenprobe 78).
+  - **Zeitschätzung mit Interpolation:** wie viele Frequenzen sie
+    braucht, steht erst am Ende fest; die App nennt die Spanne der
+    Beispielkapseln (25–140). An der Voreinstellung lag sie zu niedrig
+    (28 s geschätzt, 45 s gebraucht: vier Prozesse teilen sich die
+    Speicherbandbreite, und ihr Start zählt nicht mit).
+  - **Außenfeld (BEM) im langen Plan:** mit Interpolation braucht es an
+    der Voreinstellung schon ein Drittel der Rechenzeit (~27 von 76 s,
+    samt Auswertung).
   - **Speicherbedarf vor der ersten 3D-Frequenz** nur als Spanne (etwa
     Faktor 2, aus dem Füllgesetz, Gegenprobe 80); erst die erste
     Frequenz zählt ihn. In der Streamlit Cloud kann die App deshalb
@@ -864,9 +875,10 @@ gegen 1 kHz (mit den 13 Kreisen +4,9 dB). Mit eingeschaltetem feinem
 App-Start**.
 
 **Gespeicherte Voreinstellung (Gegenprobe 63 f).** Die Voreinstellung
-kostet im feinen 3D-Modell ~13 s je Frequenzpunkt, mit 400 Punkten also
-~1,5 h (`python voreinstellung.py` rechnet die 3D-Frequenzen seit
-Gegenprobe 75 parallel: auf 4 Kernen 20 min). Ihre Ergebnisse liegen deshalb fertig in
+kostet im feinen 3D-Modell ~2 s je Frequenz (bis Gegenprobe 81
+~8–13 s) und mit allen 406 Frequenzen auf 4 Kernen ~4 min (`python
+voreinstellung.py`; vorher 14–20 min, seriell ~1,5 h). Sie wird
+vollständig gerechnet, nicht interpoliert (Gegenprobe 82). Ihre Ergebnisse liegen deshalb fertig in
 `assets/voreinstellung.json`: Frequenzgang, Richtdiagramme, Diagnose und
 Summary in beiden Sprachen und die Kennwerte der Kapsel für die Anzeige
 (Resonanz, C0, Pull-in …). Die App setzt sie NUR für genau diesen
@@ -886,7 +898,7 @@ App einmal je Serverprozess. Der Baum wird kanonisch geschrieben
 die lokal erzeugte Datei deshalb für veraltet. Jetzt gilt sie unabhängig
 von Python-, NumPy- und SciPy-Version; lokal erzeugen und pushen genügt. Passt der Fingerabdruck nicht, zeigt
 die App den Grund und rechnet die Voreinstellung erst auf Knopfdruck:
-Veraltete Ergebnisse erscheinen nie still, und eine Stundenrechnung
+Veraltete Ergebnisse erscheinen nie still, und eine lange Rechnung
 startet nie von selbst (das drosselte die App in der Streamlit Cloud).
 Neu erzeugen mit
 `python voreinstellung.py`: Das Werkzeug rechnet durch dieselben
@@ -910,7 +922,7 @@ Die Probe prüft:
 Seit Gegenprobe 75 (Format 3) trägt die Datei auch die 406 3D-Lösungen
 je Frequenz, mit eigenem Fingerabdruck aus Physik-Schlüssel (ohne
 Punktzahl und Richtfrequenzen), Modellquelle und Baufunktionen. Eine
-weitere Richtfrequenz kostet damit eine Zerlegung (~12 s) statt der
+weitere Richtfrequenz kostet damit eine Zerlegung (~2 s) statt der
 ganzen Voreinstellung.
 
 ### Nierenbildung: interne trifft externe Laufzeit — beides hergeleitet
@@ -1690,7 +1702,9 @@ gemessen):
 | Debenham (einteilig), Pegel / 180° | 60 × 96 | 90 × 388 | 120 × 512 | 0,45 / 1,0 dB | 0,04 / 0,1 dB | 0,8 → 20 s |
 | K67, Pegel / 180° (gegen fein) | 60 × 240 | 90 × 480 | — | 0,05 / 0,4 dB | — | 22 → 34 s |
 
-Speicher: fein bis etwa 3 GB (K67-Typ), grob etwa 1 GB. Das grobe
+Die Zeiten stammen von vor Gegenprobe 57; heute sind es grob ~0,1–1 s,
+fein ~0,3–3 s, der Speicher liegt fein bei höchstens ~0,5 GB
+(Gegenproben 80, 81). Das grobe
 Gitter reicht damit meist auf ~0,2 dB; wo die Mündungen azimutal
 kleiner als eine Zelle sind (Debenham: 12 Löcher ⌀0,71 mm auf dem
 96er-Raster), braucht es das feine. Vor der Konturkorrektur lag grob
@@ -3303,8 +3317,8 @@ eigenen Gewichten. Geprüft:
 ### 3D-Lösungen je Frequenz: gespeichert und parallel (Gegenprobe 75)
 
 Jede Frequenz der 3D-Feldlösung ist ein eigenes System (Aufbau +
-LU-Zerlegung; feines K67-Gitter ~12 s, ~2,1 GB, seit Gegenprobe 80
-1,3 GB). Die Kapsel bewahrt ihre
+LU-Zerlegung; feines K67-Gitter ~12 s, ~2,1 GB; seit den Gegenproben 80
+und 81 ~2 s, 0,5 GB). Die Kapsel bewahrt ihre
 Lösungen seit Gegenprobe 56 auf, ~1 kB je Frequenz, aber nur solange das
 Objekt lebt. Die gespeicherte Voreinstellung (400 Punkte, 6
 Richtfrequenzen, 1 kHz: 407 Lösungen) rechnete deshalb schon bei einer
@@ -3316,7 +3330,7 @@ weiteren Richtfrequenz alles neu (~85 min). Neu:
   Richtfrequenzen), Modellquelle und Baufunktionen. Unterscheidet sich
   eine Einstellung nur in Punktzahl oder Richtfrequenzen, setzt die App
   sie ein. Eine weitere Richtfrequenz kostet dann eine Zerlegung
-  (~12 s); eine andere Punktzahl ergibt ein neues Raster und braucht
+  (~2 s, damals ~12 s); eine andere Punktzahl ergibt ein neues Raster und braucht
   alle Punkte neu.
 - Über Sitzungen hinweg merkt sich der Serverprozess die 3D-Lösungen je
   Kapsel (40 Kapseln): ein Neuladen der Seite rechnet sie nicht neu.
@@ -3454,7 +3468,11 @@ Frequenzen, die gemessene Zeit je Frequenz und die Gesamtdauer. Sie
 nennt, was es verkürzt, und rechnet erst auf Knopfdruck. Während der
 Rechnung zeigt der Fortschrittsbalken die Restzeit. Geprüft: die
 Schätzung zählt richtig und misst nur einmal; feines 3D mit 400
-Punkten (Debenham) zeigt Schätzung und Knopf, aber keine Ergebnisse.
+Punkten (Debenham, ohne Interpolation) zeigt Schätzung und Knopf, aber
+keine Ergebnisse. Mit Interpolation (Gegenprobe 82) zählt statt aller
+Punkte die typische Zahl gerechneter Frequenzen; angezeigt wird ihre
+Spanne. Die Ordnung der Unbekannten (Gegenprobe 81) fällt nur einmal an
+und zählt nicht in die Zeit je Frequenz.
 
 ### Testlauf bei jedem Push
 
@@ -3607,6 +3625,10 @@ sind nur über den Randdruck berührt.
 
 ### Arbeitsspeicher des 3D-Modells (Gegenprobe 80)
 
+*Stand vor Gegenprobe 81. Seither braucht eine Frequenz fein höchstens
+~0,45 GB (dort die neuen Zahlen); Verfahren und Schranken gelten
+unverändert, die Konstanten der Bilanz sind neu bestimmt.*
+
 **Was falsch war.** Die App plante je 3D-Arbeiterprozess fest 2,5 GB
 (fein) bzw. 1,2 GB (grob), gemessen an der K67. Gemessen je Frequenz in
 einem frischen Prozess wie die Arbeiter (Spitze, GB):
@@ -3705,6 +3727,118 @@ Konstante; deshalb gilt es.
   statt der festen Werte, dazu den Dateicache der cgroup (v1 und v2).
 
 Keine Schwelle wurde gelockert.
+
+### Eine Unbekannte je Lochmündung, Ordnung vorab (Gegenprobe 81)
+
+**Mündung.** Über dem Lochquerschnitt steht kein Film, der Druck ist dort
+überall gleich. Bis hier erzwang das ein Kurzschlussleitwert zwischen
+allen Zellen einer Mündung (10⁴-fach der steifste Filmleitwert, in der
+Matrix ein voller Block je Mündung). Jetzt teilen sich die Zellen EINE
+Unbekannte, das System wird mit Pᵀ·S·P kondensiert. Das ist der Grenzfall
+eines unendlichen Kurzschlusses und braucht keinen numerischen Parameter
+mehr; die Matrix wird kleiner, dünner und besser konditioniert.
+
+**Ordnung.** Die Reihenfolge der Unbekannten bestimmt, wie stark sich die
+LU-Faktoren auffüllen. Sie hängt nur vom Muster der Matrix ab, das für
+alle Frequenzen gleich ist, und wird deshalb einmal je Kapsel bestimmt:
+mit METIS (geschachtelte Zerlegung, Paket `pymetis`), sonst mit der
+bisherigen Ordnung aus SuperLU. `pymetis` ist optional; `requirements.txt`
+installiert es nur dort, wo es fertig gebaut vorliegt (Linux x86-64 samt
+Streamlit Cloud, macOS Intel und Apple Silicon, Python 3.10–3.14). Ohne
+das Paket dauert eine Frequenz im feinen K67-Gitter rund die Hälfte
+länger, die Ergebnisse sind dieselben (10⁻⁹ relativ und besser).
+
+| feines Gitter, je Frequenz | Zeit vorher | jetzt | Spitze vorher | jetzt |
+|---|---|---|---|---|
+| Voreinstellung (K67) | 8,0 s | 2,1 s | 1,30 GB | 0,44 GB |
+| `cardiodtest` | 14,2 s | 1,6 s | 1,88 GB | 0,44 GB |
+| `opti` | — | — | 3,43 GB | 0,41 GB |
+| Debenham | 3,7 s | 1,35 s | 0,70 GB | 0,29 GB |
+| K103-Demo | 1,1 s | 0,55 s | 0,24–0,32 GB | 0,15 GB |
+
+(Zeiten nebeneinander auf einem belasteten Rechner gemessen; das
+Verhältnis zählt.) Dazu gibt der Löser freigegebenen Speicher vor der
+Zerlegung an das System zurück. Die Bilanz aus Gegenprobe 80 hat dafür
+neue Konstanten (14 MB fest, Füllkonstante k = 0,85…2,12 statt 1,2…3,0).
+
+**Wirkung auf die Ergebnisse.** Nicht mehr bitgleich: an der
+Voreinstellung über alle 406 Frequenzen höchstens 6·10⁻⁶ relativ
+(Frequenzgang ≤ 0,0006 dB, 180° ≤ 0,0013 dB). Von den 122 Stand-Werten
+meldete der Lauf einen als geändert (`gp53.roh_16_loecher`, −0,0385136 →
+−0,0385143 dB); bewusst übernommen.
+
+**Geprüft (Gegenprobe 81):**
+- a) vier Bauformen: der Abstand zum alten Kurzschluss fällt mit
+  wachsendem Leitwert wie 1/G_s, die kondensierte Lösung ist also sein
+  Grenzwert.
+- b) Die Ordnung wird je Kapsel einmal bestimmt; ohne Paket ist es
+  genau die von SuperLU; mit METIS dieselbe Lösung.
+- Gegenprobe 48 b vergleicht jetzt die gemeinsame Unbekannte mit dem
+  alten Kurzschluss bei 10³- und 10⁵-fachem Leitwert (Schwelle
+  unverändert 10⁻³ dB, gemessen 5·10⁻⁶ dB). Vorher verglich sie die
+  beiden Leitwerte miteinander, was nun nichts mehr prüfte.
+- Gegenprobe 64 e greift die Matrix ab und rechnet mit der neuen
+  Zuordnung der Zellen (`g["dof"]`).
+
+### 3D-Frequenzen interpolieren (Gegenprobe 82)
+
+Die Lösungen sind glatte Funktionen der Frequenz mit wenigen Resonanzen.
+Statt aller 406 Frequenzen rechnet `interpolation_3d` nur so viele, wie
+eine rationale Funktion (AAA-Verfahren, gemeinsame Pole für alle
+Ausgangsgrößen, in jω) braucht, um die übrigen zu treffen.
+
+**Wann reicht es?** Der Schätzer (Unterschied zweier Näherungen
+verschiedenen Grades) schlägt nur vor, WO als Nächstes gerechnet wird.
+Aufgehört wird erst, wenn frisch gerechnete Kontrollfrequenzen zweimal
+nacheinander auf 10⁻³ (0,009 dB) an der Vorhersage liegen. An 63
+ausgedünnten Plänen von sieben Kapseln hielt der Schätzer allein die
+Grenze nicht immer ein (bis zum 3,7-Fachen darüber); mit den
+Kontrollfrequenzen lag die wahre Abweichung überall darunter (höchstens
+0,55-fach). Eine Garantie zwischen den Kontrollen ist das nicht. Wird die
+Grenze bis 200 Frequenzen nicht erreicht oder ist der Plan kürzer als 24,
+rechnet die App alle und meldet es.
+
+| 406 Frequenzen | gerechnet | größte Abweichung |
+|---|---|---|
+| Voreinstellung (fein) | 72 | 0,001 dB |
+| B&K 4134 | 24 | < 0,0001 dB |
+| K103-Demo | 44 | 0,004 dB |
+| Debenham | 56 | 0,0006 dB |
+| `cardiodtest` | 88 | 0,003 dB |
+| `u87_k67_projekt` | 84 | 0,001 dB |
+| `opti` | 136 | 0,004 dB |
+
+(gegen die vollständige Rechnung, größte Abweichung über alle
+Ausgangsgrößen; außer der Voreinstellung im groben Gitter)
+
+**In der App.** Schalter „3D-Frequenzen interpolieren“ neben „Feines
+3D-Gitter“, nur in 3D aktiv, in der Projektdatei gespeichert, Standard an
+(auch für ältere Projekte). Über den Ergebnissen steht, wie viele
+Frequenzen gerechnet wurden und wie groß die Abweichung an den letzten
+Kontrollfrequenzen war. **Aus:** jede Frequenz wird einzeln gerechnet;
+schon gerechnete gelten weiter, interpolierte Werte nie. Sie liegen in
+einem eigenen Speicher und unter eigenem Ergebnisschlüssel. Vollständig
+gerechnete Ergebnisse, darunter die gespeicherte Voreinstellung, gelten
+in beiden Stellungen.
+
+Gemessen an der Voreinstellung (400 Punkte, 4 Prozesse, vom Bau der
+Kapsel bis zum Ergebnis): vorher 13,6 min, jetzt 3,9 min ohne und 76 s
+mit Interpolation (73 Frequenzen; Frequenzgang und 180° auf 0,0002 dB wie
+voll gerechnet).
+
+**Geprüft (Gegenprobe 82):**
+- a) sechs künstliche Resonanzen aus 40 Stellen auf 10⁻¹³;
+- b) Voreinstellung, `opti` und `u87_k67_projekt` gegen alle 406
+  Lösungen (`tests/daten_interpolation_3d.npz`: eigene Rechnungen im
+  groben Gitter), dazu 15 ausgedünnte Pläne;
+- c) gerechnete und interpolierte Werte bleiben getrennt; Rauschen statt
+  einer glatten Funktion → alle gerechnet;
+- d) der Schalter in der App in beide Richtungen, Projektdatei,
+  Voreinstellung in beiden Stellungen, parallel wie seriell.
+
+Gegenprobe 78 prüft ihre Rückfrage jetzt mit ausgeschalteter
+Interpolation (mit ihr ist die Rechnung dafür zu kurz) und zusätzlich den
+Hinweis mit der Spanne. Keine Schwelle wurde gelockert.
 
 ## Verlustmechanismen (vollständig erfasst)
 

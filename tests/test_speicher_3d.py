@@ -98,13 +98,14 @@ def test_gp80a_speicherbilanz_gegen_gemessene_spitze():
     Zwei Drittel davon waren vermeidbar: die Teillisten und Triplets des
     Matrixaufbaus lagen während der ganzen Zerlegung im Speicher, und
     das Zählen der Einträge über ``lu.L``/``lu.U`` legte beide Faktoren
-    als Kopie an (jetzt 3,4 statt 6,5 GB).
+    als Kopie an (danach 3,4 statt 6,5 GB). Seit Gegenprobe 81 (eine
+    Unbekannte je Mündung, Ordnung vorab) sind es ~0,4 GB; die Schranken
+    unten sind unverändert.
 
     a) GEZÄHLT: nach der ersten Frequenz trifft die Bilanz aus Triplets,
        Einträgen von S und von L+U (Byte je Eintrag aus den
        Speicherformaten) die gemessene Spitze auf −3…+15 % (unter 0,1 GB
-       auf 50 MB). Kehrten die Kopien zurück, läge die Messung um die
-       Hälfte darüber.
+       auf 50 MB).
     b) VORAB: die Spanne aus dem Füllgesetz enthält die gemessene Spitze;
        die Triplets aus dem Gitter liegen 0…6 % über den gezählten (obere
        Schranke).

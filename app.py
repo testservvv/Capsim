@@ -412,6 +412,9 @@ _PROJEKT_FEHLWERTE = {
     # Auflösung des 3D-Gitters: grob (Standard) oder fein (Gegenprobe 50;
     # ein Vielfaches an Rechenzeit je Frequenzpunkt)
     "grid_3d_fine": False,
+    # 3D-Frequenzen interpolieren (Gegenprobe 82): nur so viele rechnen,
+    # bis die Kontrollfrequenzen passen. Aus: jede Frequenz einzeln.
+    "interpol_3d": True,
     # Simulation
     "n_points": 400,
     "normalize_1khz": True,
@@ -424,7 +427,7 @@ _PROJEKT_FEHLWERTE = {
 # FEINEN 3D-Feldmodell mit dem freien Kopf als Außenweg — identisch zu
 # examples/k67_experimentell_zwischenspalt45.json (dort Maße, Quellen und
 # die ANPASSUNG: 45 statt 40 µm ist kein Messwert), nur mit 3D. Gerechnet
-# ~1,5 h; die App setzt deshalb gespeicherte Ergebnisse ein, solange
+# einige Minuten; die App setzt deshalb gespeicherte Ergebnisse ein, solange
 # Modell und Parameter dazu passen (voreinstellung.py, Gegenprobe 63 f).
 # Die übrigen Kapseln liegen unter examples/.
 DEFAULTS = {
@@ -1196,10 +1199,12 @@ def get_capsule(params, progress=None):
     """Kapsel aus dem Session-Cache oder neu bauen (ValueError reicht durch).
 
     Schlüssel sind nur die BAU-Parameter (ohne n_points/dir_freqs/
-    Normierung) — Simulationseinstellungen erzwingen keinen Neubau.
+    Normierung/Interpolation) — Simulationseinstellungen erzwingen keinen
+    Neubau.
     """
     build_params = {k: v for k, v in params.items()
-                    if k not in ("n_points", "dir_freqs", "normalize_1khz")}
+                    if k not in ("n_points", "dir_freqs", "normalize_1khz",
+                                 "interpol_3d")}
     key = json.dumps(build_params, sort_keys=True)
     store = _session_store("_capsule_cache")
     capsule = store.get(key)
@@ -1275,7 +1280,7 @@ def _speicher_knapp_3d(params, capsule, frei=None):
         return None
     if frei is None:
         frei = _freier_speicher()
-    if frei is None or sp["loesung"][1] <= frei - _RESERVE_HAUPT:
+    if frei is None or sp["loesung"][1] + _RESERVE_HAUPT <= frei:
         return None
     lo, hi = sp["loesung"]
     return {"lo": lo, "hi": hi, "frei": max(0.0, frei - _RESERVE_HAUPT),
@@ -1294,13 +1299,35 @@ def _fehlende_3d(params, capsule):
 _RUECKFRAGE_3D_S = 60.0
 
 
-def _schaetze_3d(params, capsule, progress=None):
+# So viele gerechnete Frequenzen brauchte die Interpolation an den
+# Beispielkapseln bei 406 Planfrequenzen (Gegenprobe 82): Spanne und der
+# Wert, mit dem die Rechenzeit geschätzt wird
+_INTERPOL_SPANNE = (25, 140)
+_INTERPOL_TYP = 75
+
+
+def _interpol_zahl(params, capsule, n_fehlend):
+    """Voraussichtlich noch zu rechnende Frequenzen mit Interpolation
+    (mindestens, typisch, höchstens), bei ``n_fehlend`` fehlenden."""
+    plan = _frequenzplan(params).size
+    if (plan < capsule._INTERPOL_MIN
+            or plan - n_fehlend >= capsule._INTERPOL_MAX):
+        return n_fehlend, n_fehlend, n_fehlend
+    lo, hi = _INTERPOL_SPANNE
+    return tuple(min(n_fehlend, x) for x in (lo, _INTERPOL_TYP, hi))
+
+
+def _schaetze_3d(params, capsule, progress=None, interpol=False):
     """Rechenzeit der fehlenden 3D-Frequenzen (Gegenprobe 78): EINE davon
     (1 kHz, wenn sie fehlt) wird gleich gerechnet und ihre Zeit gemessen —
     die Lösung bleibt in der Kapsel, die Zeit auch (ein neuer Lauf misst
     nicht noch einmal). Der Rest teilt sich auf die Prozesse auf, die
-    _vorrechnen_3d nehmen würde. Rückgabe (fehlende Frequenzen nach der
-    Messung, Sekunden je Frequenz, Prozesse, geschätzte Sekunden)."""
+    _vorrechnen_3d nehmen würde. Mit ``interpol`` zählt statt aller
+    fehlenden die typische Zahl der Interpolation (_interpol_zahl; wie
+    viele sie braucht, steht erst am Ende fest). Die Ordnung der
+    Unbekannten fällt nur bei der ersten Frequenz an und zählt nicht mit.
+    Rückgabe (fehlende Frequenzen nach der Messung, Sekunden je Frequenz,
+    Prozesse, geschätzte Sekunden)."""
     fehlend = _fehlende_3d(params, capsule)
     dt = getattr(capsule, "_zeit_3d", None)
     if fehlend and dt is None:
@@ -1310,6 +1337,7 @@ def _schaetze_3d(params, capsule, progress=None):
         t0 = time.perf_counter()
         capsule._solve_3d(np.array([2.0 * np.pi * f0]))
         dt = time.perf_counter() - t0
+        dt = max(0.1 * dt, dt - getattr(capsule, "_ordnung_zeit", 0.0))
         capsule._zeit_3d = dt
         fehlend = _fehlende_3d(params, capsule)
     if not fehlend:
@@ -1317,7 +1345,9 @@ def _schaetze_3d(params, capsule, progress=None):
     w = _prozesse_3d(capsule)
     if w < 2 or len(fehlend) < 2 * w:
         w = 1
-    return len(fehlend), float(dt), w, len(fehlend) * float(dt) / w
+    zahl = (_interpol_zahl(params, capsule, len(fehlend))[1] if interpol
+            else len(fehlend))
+    return len(fehlend), float(dt), w, zahl * float(dt) / w
 
 
 def _dauer_text(s):
@@ -1325,53 +1355,159 @@ def _dauer_text(s):
     return f"{s / 60.0:.0f} min" if s >= 90.0 else f"{s:.0f} s"
 
 
+def _unveraendert_3d(capsule):
+    """Das unveränderte 3D-Modell? Nur dann rechnen Arbeiterprozesse
+    dasselbe (eine Probe mit ausgetauschten Methoden rechnet selbst)."""
+    return (type(capsule) is MicrophoneCapsule
+            and capsule.squeeze_model == "3d"
+            and not any(callable(v) for v in vars(capsule).values()))
+
+
+class _Arbeiter3D:
+    """Arbeiterprozesse für die 3D-Frequenzen EINER Kapsel (Gegenprobe
+    75). Sie bleiben über mehrere Aufträge bestehen (die Interpolation
+    rechnet in Runden, Gegenprobe 82): jeder baut die Kapsel und ihre
+    Ordnung nur einmal."""
+
+    def __init__(self, params, prozesse):
+        import concurrent.futures as _cf
+        import multiprocessing as _mp
+        import microphone_capsule as _M
+        self._cf, self._M = _cf, _M
+        self._bau = json.dumps(_capsule_kwargs(params), sort_keys=True)
+        self._ex = _cf.ProcessPoolExecutor(
+            max_workers=prozesse, mp_context=_mp.get_context("spawn"),
+            initializer=_M._arbeiter_init)
+
+    def rechne(self, capsule, f_hz, je=1, fertig=None):
+        """Die Frequenzen ``f_hz`` [Hz] rechnen, ``je`` Stück je Auftrag,
+        und in die Kapsel einsetzen; ``fertig(anteil)`` nach jedem."""
+        teile = [f_hz[i:i + je] for i in range(0, len(f_hz), je)]
+        auftraege = [self._ex.submit(self._M._arbeiter_loese_3d, self._bau, t)
+                     for t in teile]
+        for i, fu in enumerate(self._cf.as_completed(auftraege)):
+            capsule.loesungen_3d_einsetzen(fu.result())
+            if fertig is not None:
+                fertig((i + 1) / len(teile))
+
+    def schliessen(self, sauber):
+        # Nicht sauber (Fehler oder Abbruch): nicht warten. Streamlit
+        # bricht das Skript bei jeder neuen Eingabe mit einer
+        # BaseException ab; shutdown(wait=True) wartete dann auf ALLE noch
+        # wartenden Aufträge. Fertige Lösungen sind schon in der Kapsel
+        # und bleiben für den nächsten Lauf.
+        self._ex.shutdown(wait=sauber, cancel_futures=not sauber)
+
+
 def _vorrechnen_3d(params, capsule, progress=None, prozesse=None):
     """Die fehlenden 3D-Lösungen des Frequenzplans parallel in Arbeiter-
     prozessen rechnen und in die Kapsel einsetzen (Gegenprobe 75), bevor
-    compute_results sie braucht. Nur für das unveränderte 3D-Modell (eine
-    Probe mit ausgetauschten Methoden rechnet selbst) und nur, wenn sich
-    mindestens zwei Prozesse lohnen. Rückgabe: Zahl der parallel
-    gerechneten Frequenzen (0 = nichts, compute_results rechnet wie
-    bisher) und der Prozesse. Scheitert ein Arbeiter, bleibt der Rest
+    compute_results sie braucht. Nur für das unveränderte 3D-Modell und
+    nur, wenn sich mindestens zwei Prozesse lohnen. Rückgabe: Zahl der
+    parallel gerechneten Frequenzen (0 = nichts, compute_results rechnet
+    wie bisher) und der Prozesse. Scheitert ein Arbeiter, bleibt der Rest
     compute_results."""
-    if (type(capsule) is not MicrophoneCapsule
-            or capsule.squeeze_model != "3d"
-            or any(callable(v) for v in vars(capsule).values())):
+    if not _unveraendert_3d(capsule):
         return 0, 1
     fehlend = _fehlende_3d(params, capsule)
     w = prozesse if prozesse is not None else _prozesse_3d(capsule)
     if w < 2 or len(fehlend) < 2 * w:
         return 0, w
-    import concurrent.futures as _cf
-    import multiprocessing as _mp
-    import microphone_capsule as _M
-    bau = json.dumps(_capsule_kwargs(params), sort_keys=True)
-    teile = [fehlend[i:i + _AUFTRAG_3D]
-             for i in range(0, len(fehlend), _AUFTRAG_3D)]
-    fertig = 0
-    # Kein with-Block: dessen shutdown(wait=True) wartete bei einem Abbruch
-    # (Streamlit bricht das Skript bei jeder neuen Eingabe mit einer
-    # BaseException ab) auf ALLE noch wartenden Aufträge. Fertige Lösungen
-    # sind dann schon in der Kapsel und bleiben für den nächsten Lauf.
-    ex = _cf.ProcessPoolExecutor(max_workers=w,
-                                 mp_context=_mp.get_context("spawn"),
-                                 initializer=_M._arbeiter_init)
+
+    def _fertig(anteil):
+        if progress is not None:
+            progress(anteil, tr("prog_par", n=len(fehlend), w=w))
+    arbeiter = _Arbeiter3D(params, w)
     sauber = False
     try:
-        auftraege = [ex.submit(_M._arbeiter_loese_3d, bau, t) for t in teile]
-        for fu in _cf.as_completed(auftraege):
-            capsule.loesungen_3d_einsetzen(fu.result())
-            fertig += 1
-            if progress is not None:
-                progress(fertig / len(teile),
-                         tr("prog_par", n=len(fehlend), w=w))
+        arbeiter.rechne(capsule, fehlend, je=_AUFTRAG_3D, fertig=_fertig)
         sauber = True
     except Exception:           # Arbeiter gescheitert: der Rest seriell
         pass
     finally:
-        ex.shutdown(wait=sauber, cancel_futures=not sauber)
+        arbeiter.schliessen(sauber)
     vorhanden = capsule.loesungen_3d()
     return sum(1 for f in fehlend if float(2.0 * np.pi * f) in vorhanden), w
+
+
+# Unter dieser geschätzten Rechenzeit [s] lohnen Arbeiterprozesse für die
+# Interpolation nicht (jeder startet Python und baut die Kapsel)
+_ARBEITER_LOHNT_S = 10.0
+
+
+def _interpoliere_3d(params, capsule, progress=None, prozesse=None):
+    """Die 3D-Frequenzen des Plans mit Interpolation (Gegenprobe 82, s.
+    MicrophoneCapsule.interpolation_3d): so viele rechnen, bis die
+    Kontrollfrequenzen passen, in Arbeiterprozessen, soweit es lohnt.
+    Danach findet compute_results jede Planfrequenz gerechnet oder
+    interpoliert. Rückgabe: der Bericht des Modells, dazu 'prozesse'."""
+    w = prozesse if prozesse is not None else _prozesse_3d(capsule)
+    if not _unveraendert_3d(capsule):
+        w = 1
+    if prozesse is None:
+        dt = getattr(capsule, "_zeit_3d", None)
+        n = _interpol_zahl(params, capsule,
+                           len(_fehlende_3d(params, capsule)))[1]
+        if dt is not None and n * dt < _ARBEITER_LOHNT_S:
+            w = 1
+    stand = {"n": 0, "abw": None}
+
+    def _zeige(n=None, abw=None):
+        if n is not None:
+            stand.update(n=n, abw=abw)
+        if progress is None:
+            return
+        anteil = min(0.95, stand["n"] / _INTERPOL_SPANNE[1])
+        if stand["abw"] is None or not np.isfinite(stand["abw"]):
+            text = tr("prog_interpol_start")
+        else:
+            text = tr("prog_interpol", n=stand["n"], pct=(
+                f"{100 * stand['abw']:.2g}" if stand["abw"] < 1.0
+                else "> 100"))
+        progress(anteil, text, eta=False)
+
+    arbeiter = None
+    sauber = False
+    _zeige()
+    try:
+        if w > 1:
+            arbeiter = _Arbeiter3D(params, w)
+
+            def rechnen(liste):
+                try:
+                    # viele auf einmal: Schwelle nicht erreicht, alle
+                    # übrigen — dann mit gewöhnlichem Fortschritt
+                    viele = len(liste) > 4 * capsule._INTERPOL_START
+                    arbeiter.rechne(
+                        capsule, liste, je=_AUFTRAG_3D if viele else 1,
+                        fertig=((lambda a: progress(a, tr(
+                            "prog_par", n=len(liste), w=w)))
+                            if viele and progress is not None else None))
+                except Exception:       # Arbeiter gescheitert: seriell
+                    capsule._solve_3d(2.0 * np.pi * np.array(liste))
+        else:
+            def rechnen(liste):
+                for i, f in enumerate(liste):
+                    capsule._solve_3d(np.array([2.0 * np.pi * f]))
+                    if len(liste) > 4 * capsule._INTERPOL_START \
+                            and progress is not None:
+                        progress((i + 1) / len(liste), tr("prog_fr"))
+        bericht = capsule.interpolation_3d(_frequenzplan(params), rechnen,
+                                           _zeige)
+        sauber = True
+    finally:
+        if arbeiter is not None:
+            arbeiter.schliessen(sauber)
+    return dict(bericht, prozesse=w)
+
+
+def _interpol_schluessel(cache_key):
+    """Ergebnisschlüssel für INTERPOLIERTE Ergebnisse. Vollständig
+    gerechnete liegen unter ``cache_key`` und gelten in beiden
+    Schalterstellungen; interpolierte nie bei ausgeschalteter
+    Interpolation."""
+    return json.dumps(dict(json.loads(cache_key), interpoliert=True),
+                      sort_keys=True)
 
 
 def compute_results(cache_key, capsule, progress=None):
@@ -1500,13 +1636,14 @@ def compute_results(cache_key, capsule, progress=None):
 def _ergebnis_schluessel(params):
     """Cache-Schlüssel: alle Parameter, die Physik oder berechnete Daten
     ändern. Reine Darstellungsoptionen (Normierungs-Toggle) bleiben
-    draußen, damit ihr Umschalten keine Neuberechnung auslöst. Die Typen
+    draußen, damit ihr Umschalten keine Neuberechnung auslöst, ebenso der
+    Schalter der Interpolation (s. _interpol_schluessel). Die Typen
     folgen DEFAULTS: liefert ein Widget derselben Einstellung einmal 400
     und einmal 400.0 (je nach Streamlit-Version), bleibt der Schlüssel
     gleich — sonst träfe die gespeicherte Voreinstellung nicht."""
     key_params = {}
     for k, v in params.items():
-        if k == "normalize_1khz":
+        if k in ("normalize_1khz", "interpol_3d"):
             continue
         if k in _RING_PREFIX:
             v = [_ringzeile(*z) for z in v]
@@ -1610,8 +1747,7 @@ def _voreinstellung_loesungen(cache_key, capsule):
     (Gegenprobe 75), wenn sie physikalisch die Voreinstellung ist — nur
     Punktzahl oder Richtfrequenzen anders — und Modell und Baufunktionen
     zum Fingerabdruck der Lösungen passen. Dann rechnet eine weitere
-    Richtfrequenz nur sich selbst (~12 s) statt der ganzen Voreinstellung
-    (~85 min). Rückgabe: Zahl der eingesetzten Frequenzen."""
+    Richtfrequenz nur sich selbst (~2 s) statt der ganzen Voreinstellung. Rückgabe: Zahl der eingesetzten Frequenzen."""
     if (getattr(capsule, "squeeze_model", None) != "3d"
             or type(capsule) is not MicrophoneCapsule
             or getattr(capsule, "_voreinstellung_geprueft", False)):
@@ -2196,6 +2332,9 @@ with st.sidebar:
         st.toggle(tr("lbl_grid_fine"), key="p_grid_3d_fine",
                   help=tr("help_grid_fine"),
                   disabled=not st.session_state["p_squeeze_3d"])
+        st.toggle(tr("lbl_interpol"), key="p_interpol_3d",
+                  help=tr("help_interpol"),
+                  disabled=not st.session_state["p_squeeze_3d"])
         if st.session_state["p_squeeze_3d"]:
             if st.session_state["p_grid_3d_fine"]:
                 st.caption(tr("cap_grid_fine"))
@@ -2223,7 +2362,7 @@ def _hauptbereich():
     """Berechnung und Hauptbereich. Läuft nur mit Streamlit-Laufzeit
     (App, AppTest): als Modul importiert (Proben, voreinstellung.py)
     liefert das Skript nur seine Definitionen und rechnet nichts — die
-    Voreinstellung ist ein 3D-Lauf von über einer Stunde."""
+    Voreinstellung ist ein 3D-Lauf von Minuten."""
     params = _current_params()
 
     # Platzhalter VOR dem Modellaufbau: schon der Konstruktor (Elektrostatik,
@@ -2235,13 +2374,15 @@ def _hauptbereich():
     # Anteil zurückspringt (Modellaufbau, 3D-Vorrechnung, Ergebnisse)
     _eta = {"t0": None, "frac": 0.0}
 
-    def _show_progress(frac, label):
+    def _show_progress(frac, label, eta=True):
         jetzt = time.perf_counter()
         if _eta["t0"] is None or frac < _eta["frac"]:
             _eta["t0"] = jetzt
         _eta["frac"] = frac
         dt = jetzt - _eta["t0"]
-        if 0.02 <= frac < 1.0 and dt > 5.0:
+        if not eta:                  # Ende noch offen (Interpolation)
+            text = tr("prog_fmt_offen", label=label)
+        elif 0.02 <= frac < 1.0 and dt > 5.0:
             text = tr("prog_fmt_eta", label=label, pct=100 * frac,
                       eta=_dauer_text(dt * (1.0 - frac) / frac))
         else:
@@ -2250,14 +2391,14 @@ def _hauptbereich():
 
 
     _cache_key = _ergebnis_schluessel(params)
-    # Voreinstellung: gespeicherte Ergebnisse statt einer Stunde 3D-Rechnung
+    # Voreinstellung: gespeicherte Ergebnisse statt minutenlanger 3D-Rechnung
     # (nur genau für ihren Parametersatz und nur, solange sie zum Modell
     # passen, s. _voreinstellung_einsetzen). Dann wird auch die Kapsel
     # nicht gebaut — ihre Kennwerte stehen in der Datei.
     _gespeichert = _voreinstellung_einsetzen(_cache_key)
     if isinstance(_gespeichert, str) and not st.session_state.get(
             "_voreinstellung_rechnen"):
-        # Passt die Datei nicht, startet die Stundenrechnung NIE von selbst
+        # Passt die Datei nicht, startet die lange Rechnung NIE von selbst
         # (in der Streamlit Cloud drosselte das die App): Grund zeigen, auf
         # Knopfdruck rechnen; jede andere Einstellung rechnet wie immer.
         st.info(tr("info_default_stale" if _gespeichert == "veraltet"
@@ -2267,6 +2408,7 @@ def _hauptbereich():
                       _voreinstellung_rechnen=True))
         st.stop()
     _uebernommen, _aus_prozess, (_parallel, _prozesse) = 0, 0, (0, 1)
+    _interpol, _rechen_key = False, _cache_key
     if isinstance(_gespeichert, dict):
         capsule = _GespeicherteKapsel(_gespeichert["kennwerte"])
     else:
@@ -2281,7 +2423,18 @@ def _hauptbereich():
         # gespeicherten Lösungen je Frequenz in die Kapsel; was dann noch
         # fehlt, rechnen Arbeiterprozesse parallel, wenn Kerne und Speicher
         # reichen (in der Streamlit Cloud nicht)
-        if _cache_key not in _session_store("_results_cache"):
+        # Interpolation (Gegenprobe 82): vollständig gerechnete Ergebnisse
+        # gelten in beiden Schalterstellungen; interpolierte liegen unter
+        # eigenem Schlüssel und erscheinen nur bei eingeschaltetem Schalter
+        _interpol = (bool(params["interpol_3d"])
+                     and capsule.squeeze_model == "3d"
+                     and type(capsule) is MicrophoneCapsule)
+        if (_interpol and _cache_key not in
+                _session_store("_results_cache")):
+            _rechen_key = _interpol_schluessel(_cache_key)
+        if _rechen_key not in _session_store("_results_cache"):
+            if capsule.squeeze_model == "3d":
+                capsule.interpolation_3d_verwerfen()
             _aus_prozess = _prozess_loesungen(_cache_key, capsule)
             _uebernommen = _voreinstellung_loesungen(_cache_key, capsule)
             # Rückfrage vor einer langen 3D-Rechnung (Gegenprobe 78): eine
@@ -2308,26 +2461,39 @@ def _hauptbereich():
                               on_click=lambda k=_cache_key:
                               st.session_state.update(_3d_freigabe=k))
                     st.stop()
-                _n3, _t3, _w3, _s3 = _schaetze_3d(params, capsule,
-                                                  _show_progress)
+                _n3, _t3, _w3, _s3 = _schaetze_3d(
+                    params, capsule, _show_progress, interpol=_interpol)
                 if _s3 > _RUECKFRAGE_3D_S:
                     _prog_slot.empty()
-                    st.info(tr("info_3d_estimate" if _w3 == 1
-                               else "info_3d_estimate_par",
-                               n=_n3, t=_t3, w=_w3, min=_s3 / 60.0))
+                    _lo3, _, _hi3 = _interpol_zahl(params, capsule, _n3)
+                    if _interpol and _hi3 < _n3:
+                        st.info(tr("info_3d_estimate_interpol", n=_n3,
+                                   t=_t3, w=_w3, lo=_lo3, hi=_hi3,
+                                   min_lo=_lo3 * _t3 / _w3 / 60.0,
+                                   min_hi=_hi3 * _t3 / _w3 / 60.0))
+                    else:
+                        st.info(tr("info_3d_estimate" if _w3 == 1
+                                   else "info_3d_estimate_par",
+                                   n=_n3, t=_t3, w=_w3, min=_s3 / 60.0))
                     st.button(tr("btn_3d_start", min=_s3 / 60.0),
                               key="btn_3d_start",
                               on_click=lambda k=_cache_key:
                               st.session_state.update(_3d_freigabe=k))
                     st.stop()
-            _parallel, _prozesse = _vorrechnen_3d(params, capsule,
-                                                  _show_progress)
+            if _interpol:
+                _bericht = _interpoliere_3d(params, capsule, _show_progress)
+                if _bericht["interpoliert"] == 0:   # alles gerechnet
+                    _rechen_key = _cache_key
+                _session_store("_interpol_bericht")[_rechen_key] = _bericht
+            else:
+                _parallel, _prozesse = _vorrechnen_3d(params, capsule,
+                                                      _show_progress)
 
     # Auch eine Rechnung kann an den Maßen scheitern (etwa eine nicht lösbare
     # BEM-Randintegralgleichung) — dann dieselbe Meldung statt eines
     # Tracebacks. Andere Fehler bleiben sichtbar, wie sie sind.
     try:
-        _res = compute_results(_cache_key, capsule, _show_progress)
+        _res = compute_results(_rechen_key, capsule, _show_progress)
     except ParameterFehler as exc:
         _prog_slot.empty()
         st.error(tr("err_params", exc=meldung(exc)))
@@ -2337,7 +2503,7 @@ def _hauptbereich():
     fr, di, aux = _res["fr"], _res["di"], _res["aux"]
     sens_1k, delay = _res["sens_1k"], _res["delay"]
     noise = _res.get("noise")
-    summary_text = get_summary(_cache_key, capsule, _lang())
+    summary_text = get_summary(_rechen_key, capsule, _lang())
 
     # ---------------------------------------------------------------------------
     # Hauptbereich
@@ -2354,6 +2520,16 @@ def _hauptbereich():
         st.caption(tr("cap_3d_reused", n=_uebernommen))
     if _parallel:
         st.caption(tr("cap_3d_parallel", n=_parallel, w=_prozesse))
+    _bericht = (_session_store("_interpol_bericht").get(_rechen_key)
+                if _interpol else None)
+    if _bericht is not None and _bericht["erreicht"]:
+        _db = 20.0 * np.log10(1.0 + _bericht["fehler"])
+        st.caption(tr("cap_interpol", n=_bericht["gerechnet"],
+                      plan=_bericht["plan"], k=_bericht["kontrollen"],
+                      pct=100.0 * _bericht["fehler"], db=_db))
+    elif _bericht is not None and _bericht["plan"] >= capsule._INTERPOL_MIN \
+            and _bericht.get("versucht"):
+        st.info(tr("info_interpol_failed", plan=_bericht["plan"]))
 
     # Werte außerhalb ihres Feldbereichs (geladenes Projekt, abhängige
     # Grenze): geklemmt und gerechnet, aber nie stillschweigend (s. _BEREICH).

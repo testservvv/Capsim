@@ -108,22 +108,28 @@ def test_gp48a_fussabdruck_konvergenz():
 @pytest.mark.feld3d
 def test_gp48b_aequipotential():
     """Gegenprobe 48 b: ÄQUIPOTENTIAL. Über dem Lochquerschnitt gibt es
-    keinen Film; die Mündungszellen sind kurzgeschlossen. Der
-    Kurzschlussleitwert ist ein numerischer Parameter, kein
-    physikalischer — das Ergebnis darf nicht davon abhängen."""
+    keinen Film; die Mündungszellen teilen sich eine Unbekannte (seit
+    Gegenprobe 81; vorher ein Kurzschlussleitwert). Der Vergleich mit dem
+    alten Kurzschluss bei 10³- und 10⁵-fachem Leitwert: das Ergebnis darf
+    nicht davon abhängen, wie die Gleichheit erreicht wird."""
     if not _HAS_SCIPY:
         return
-    lvs48 = []
-    for fac48 in (1.0e3, 1.0e5):
-        MicrophoneCapsule._EQUI_SHORT = fac48
-        lvs48.append(_db48(MicrophoneCapsule(
-            squeeze_model="3d", **_A12_48).transfer_function(_F48)))
-    MicrophoneCapsule._EQUI_SHORT = 1.0e4
-    assert np.max(np.abs(lvs48[1] - lvs48[0])) < 1e-3, \
-        (f"Mündungs-Kurzschluss muss konvergiert sein "
-         f"({np.max(np.abs(lvs48[1] - lvs48[0])):.1e} dB)")
-    print(f"Homogenisierungsgrenze b) Kurzschluss "
-          f"{np.max(np.abs(lvs48[1] - lvs48[0])):.0e} dB  OK")
+    lvs48 = [_db48(MicrophoneCapsule(
+        squeeze_model="3d", **_A12_48).transfer_function(_F48))]
+    try:
+        MicrophoneCapsule._MUENDUNG_KONDENSIERT = False
+        for fac48 in (1.0e3, 1.0e5):
+            MicrophoneCapsule._EQUI_SHORT = fac48
+            lvs48.append(_db48(MicrophoneCapsule(
+                squeeze_model="3d", **_A12_48).transfer_function(_F48)))
+    finally:
+        MicrophoneCapsule._EQUI_SHORT = 1.0e4
+        MicrophoneCapsule._MUENDUNG_KONDENSIERT = True
+    d48 = max(np.max(np.abs(lv - lvs48[0])) for lv in lvs48[1:])
+    assert d48 < 1e-3, \
+        f"Mündungs-Kurzschluss muss konvergiert sein ({d48:.1e} dB)"
+    print(f"Homogenisierungsgrenze b) eine Unbekannte je Mündung gegen "
+          f"Kurzschluss {d48:.0e} dB  OK")
 
 
 def test_gp48c_lage_k67():

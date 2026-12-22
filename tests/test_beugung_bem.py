@@ -1324,6 +1324,9 @@ def test_gp64_freifeldkorrektur_b_k_4134(stand, monkeypatch):
     g = c3._g3d
     Np_, NF, NM, Nr_m = g["Np"], g["NF"], g["NM"], g["Nr_m"]
     off_w = g["n_films"] * NF
+    # Das System ist seit Gegenprobe 81 kondensiert: g["dof"] ordnet jeder
+    # Zelle ihre Unbekannte zu
+    zeile_w, zeile_m = g["dof"][off_w:off_w + NF], g["dof"][off_w:off_w + NM]
     ring = np.repeat(np.arange(Nr_m), Np_)
     w_out = -np.repeat(g["A_fw"] * c3._output_weight_3d(g["r_f"]), Np_)
     geo = c_bem._bem_geometry()
@@ -1334,8 +1337,8 @@ def test_gp64_freifeldkorrektur_b_k_4134(stand, monkeypatch):
         Xf = c3._solve_3d(om)[0][0]
         lu = splu(erfasst[-1].tocsc())
         e = np.zeros(erfasst[-1].shape[0], dtype=complex)
-        e[off_w:off_w + NF] = w_out
-        y = lu.solve(e, trans="T")[off_w:off_w + NM]
+        np.add.at(e, zeile_w, w_out)
+        y = lu.solve(e, trans="T")[zeile_m]
         c_i = -y * g["A_mw"][ring]
         assert abs(np.sum(c_i) / Xf - 1.0) < 1e-8, \
             "Reziprozität: gleichförmiger Druck muss X_f ergeben"

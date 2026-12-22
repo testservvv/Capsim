@@ -34,6 +34,7 @@ Alle Größen in SI-Einheiten, sofern nicht anders angegeben.
 """
 
 import hashlib
+import time as _time
 import types
 import warnings
 from functools import reduce
@@ -1118,6 +1119,134 @@ class ParameterFehler(ValueError):
         return tab[sprache].format(**werte)
 
 
+# ===========================================================================
+# Rationale Interpolation der 3D-Ausgaben über der Frequenz (Gegenprobe 82)
+# ===========================================================================
+_AUSGABEN_3D = ("output", "volume", "membrane", "knoten", "recip")
+
+
+def _ausgaben_3d(eintrag):
+    """Eintrag des 3D-Lösungsspeichers als Vektor (Reihenfolge
+    _AUSGABEN_3D, fehlende ausgelassen)."""
+    return np.array([x for k in _AUSGABEN_3D if eintrag[k] is not None
+                     for x in eintrag[k]], dtype=complex)
+
+
+def _eintrag_3d(vektor, muster):
+    """Umkehrung von _ausgaben_3d, mit der Gliederung von ``muster``."""
+    aus, i = {}, 0
+    for k in _AUSGABEN_3D:
+        if muster[k] is None:
+            aus[k] = None
+            continue
+        m = len(muster[k])
+        aus[k] = tuple(complex(x) for x in vektor[i:i + m])
+        i += m
+    return aus
+
+
+def _doppelte_3d(X):
+    """Paare (Spalte, frühere gleiche Spalte) der Ausgabenmatrix X."""
+    paare = []
+    for q in range(X.shape[1]):
+        for v in range(q):
+            if np.array_equal(X[:, q], X[:, v]):
+                paare.append((q, v))
+                break
+    return paare
+
+
+def _spalten_3d(X):
+    """Spalten von X, die anzupassen sind: ohne Nullspalten (geschlossene
+    Rückseite: X_r = 0) und ohne Doppelte. None, wenn eine Spalte nur
+    stellenweise null ist (keine relative Anpassung möglich)."""
+    null = X == 0.0
+    if np.any(null.any(axis=0) != null.all(axis=0)):
+        return None
+    doppelt = {q for q, _ in _doppelte_3d(X)}
+    return [q for q in range(X.shape[1])
+            if q not in doppelt and not null[0, q]]
+
+
+def _speicher_zurueckgeben():
+    """Freigegebenen, aber von der Speicherverwaltung behaltenen Speicher
+    an das System zurückgeben (glibc; anderswo ohne Wirkung). Vor der
+    LU-Zerlegung blieben sonst je nach Kapsel bis ~80 MB vom Aufbau der
+    Matrix und von METIS stehen (Gegenprobe 80)."""
+    try:
+        import ctypes
+        ctypes.CDLL(None).malloc_trim(0)
+    except Exception:            # keine glibc
+        pass
+
+
+def _aaa_anpassen(z, F, m_max=None, tol=1e-12):
+    """Mengenwertige AAA-Anpassung: rationale Funktionen mit GEMEINSAMEN
+    Stützstellen und Gewichten an F (M × p) auf z (Nakatsukasa, Sète,
+    Trefethen 2018; mehrere Funktionen: Lietaert u. a. 2022).
+
+    Je Schritt wird die Stelle mit der größten relativen Abweichung zur
+    Stützstelle; die Gewichte folgen aus dem kleinsten Singulärvektor der
+    relativ gewichteten Loewner-Matrix aller Funktionen. Höchstens
+    ``m_max`` Stützstellen (Vorgabe: so viele, wie die übrigen Stellen
+    bestimmen). Rückgabe (z_j, F_j, w_j)."""
+    M, p = F.shape
+    Fs = F / np.max(np.abs(F), axis=0)
+    betrag = np.abs(Fs)
+    grenze = max(1, (M * p) // (p + 1))
+    grenze = grenze if m_max is None else max(1, min(grenze, m_max))
+    frei = np.ones(M, dtype=bool)
+    stuetz = []
+    R = np.tile(Fs.mean(axis=0), (M, 1))
+    w = np.ones(1, dtype=complex)
+    while True:
+        abw = np.max(np.abs(Fs - R) / betrag, axis=1)
+        abw[~frei] = -1.0
+        j = int(np.argmax(abw))
+        if stuetz and (abw[j] < tol or len(stuetz) >= grenze):
+            break
+        stuetz.append(j)
+        frei[j] = False
+        C = 1.0 / (z[frei][:, None] - z[stuetz][None, :])
+        L = ((Fs[frei][:, None, :] - Fs[stuetz][None, :, :])
+             * C[:, :, None] / betrag[frei][:, None, :])
+        L = L.transpose(0, 2, 1).reshape(-1, len(stuetz))
+        # kleinster Singulärvektor über R der QR-Zerlegung (L ist hoch
+        # und schmal)
+        if L.shape[0] > L.shape[1]:
+            L = np.linalg.qr(L, mode="r")
+        w = np.linalg.svd(L)[2][-1].conj()
+        R = Fs.copy()
+        R[frei] = (C @ (w[:, None] * Fs[stuetz])) / (C @ w)[:, None]
+    return z[stuetz], F[stuetz], w
+
+
+def _aaa_auswerten(anpassung, z):
+    """Anpassung aus _aaa_anpassen an den Stellen z (baryzentrisch)."""
+    zs, Fs, w = anpassung
+    d = z[:, None] - zs[None, :]
+    treffer = d == 0.0
+    C = 1.0 / np.where(treffer, 1.0, d)
+    aus = (C @ (w[:, None] * Fs)) / (C @ w)[:, None]
+    for i, j in zip(*np.nonzero(treffer)):
+        aus[i] = Fs[j]
+    return aus
+
+
+def _aaa_zwei_grade(z, idx, F):
+    """Anpassung an F auf z[idx], ausgewertet auf ganz z, und je Stelle
+    die relative Abweichung zu einer Anpassung mit zwei Stützstellen
+    weniger als Fehlerschätzung (0 an den gerechneten Stellen)."""
+    voll = _aaa_anpassen(z[idx], F)
+    klein = _aaa_anpassen(z[idx], F, m_max=len(voll[0]) - 2)
+    R = _aaa_auswerten(voll, z)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        e = np.max(np.abs(R - _aaa_auswerten(klein, z)) / np.abs(R), axis=1)
+    e = np.where(np.isfinite(e), e, np.inf)
+    e[idx] = 0.0
+    return R, e
+
+
 class MicrophoneCapsule:
     """Lumped-Element-Modell einer Kondensatormikrofonkapsel.
 
@@ -1473,33 +1602,61 @@ class MicrophoneCapsule:
     # Pivotisierung neu gerechnet. Abschaltbar nur für den Vergleich.
     _LU_SYMMETRIC = True
     _LU_BERR_MAX = 1e-11
+    # MÜNDUNG ALS EINE UNBEKANNTE (Gegenprobe 81): alle Zellen einer
+    # Lochmündung haben denselben Druck. Bis Gegenprobe 80 erzwang das ein
+    # Kurzschlussleitwert G_s zwischen je zwei Zellen (volle Blöcke, an
+    # `opti` fein 5 Mio. Einträge); jetzt teilen sie sich eine Unbekannte.
+    # Das ist genau der Grenzfall G_s → ∞, mit dem das alte System
+    # auskommen musste, und kostet weit weniger Auffüllung. False: der
+    # alte Kurzschluss, nur für den Vergleich.
+    _MUENDUNG_KONDENSIERT = True
+    # ORDNUNG der Unbekannten, einmal je Kapsel (Gegenprobe 81; das
+    # Muster des Systems ist bei allen Frequenzen gleich): "auto" nimmt
+    # die geschachtelte Zerlegung von METIS, wenn das Zusatzpaket pymetis
+    # installiert ist, sonst die Ordnung MMD auf A+Aᵀ aus SciPy. "mmd"
+    # erzwingt die zweite, nur für den Vergleich. Die Lösung ist bis auf
+    # Rundung dieselbe, nur die Rechenzeit nicht.
+    _LU_ORDNUNG = "auto"
+
+    # INTERPOLATION ÜBER DER FREQUENZ (Gegenprobe 82, s. interpolation_3d):
+    # gerechnet wird, bis die Vorhersage an frisch gerechneten Kontroll-
+    # frequenzen in _INTERPOL_RUNDEN Runden nacheinander auf _INTERPOL_TOL
+    # relativ (0,009 dB) stimmt; jede Runde bringt vier neue Frequenzen.
+    # Nach _INTERPOL_MAX gerechneten Frequenzen ohne Erfolg — oder bei
+    # einem Plan unter _INTERPOL_MIN Frequenzen — wird jede gerechnet.
+    _INTERPOL_TOL = 1e-3
+    _INTERPOL_RUNDEN = 2
+    _INTERPOL_START = 8
+    _INTERPOL_MIN = 24
+    _INTERPOL_MAX = 200
 
     # Arbeitsspeicher einer 3D-Frequenz (Gegenprobe 80, s. speicher_3d).
     # Byte je Eintrag aus den Speicherformaten: S als CSC komplex (Wert
     # 16 B + Zeilenindex 4 B) in der Größe der Triplets (SciPy verdichtet
     # die Puffer nach dem Summieren doppelter Einträge erst, wenn weniger
-    # als die Hälfte übrig bleibt), |S| für die Rückwärtsfehlerprüfung
-    # (8 + 4 B je Eintrag von S), L+U so, wie SuperLU sie hält (Wert 16 B
-    # und höchstens 4 B Index je gespeichertem Eintrag); dazu fest die
-    # SciPy-Module der Zerlegung und ihre Arbeitsfelder. Der Aufbau der
-    # Matrix (Teillisten, Triplets, CSC-Umwandlung) ist vor der Zerlegung
-    # wieder freigegeben und kostet bis _SPEICHER_AUFBAU je Triplet
-    # (gemessen 43–67 B).
+    # als die Hälfte übrig bleibt), die umgeordnete Matrix samt gemerktem
+    # Muster (20 + 4 B je Eintrag von S), L+U so, wie SuperLU sie hält
+    # (Wert 16 B, dazu die Indizes der Superknoten; gemessen 18,3 B). Je
+    # Unbekannter kommen die Arbeitsfelder von SuperLU hinzu: 20 dichte
+    # Spalten (die Blockbreite) und 46 ganze Zahlen (Gegenprobe 81:
+    # neben den kleineren Faktoren fallen sie ins Gewicht). Fest: die
+    # SciPy-Module der Zerlegung. Der Aufbau der Matrix (Teillisten,
+    # Triplets, CSC-Umwandlung) ist vor der Zerlegung wieder freigegeben
+    # und kostet bis _SPEICHER_AUFBAU je Triplet (gemessen 43–67 B).
     _SPEICHER_S = 20.0
-    _SPEICHER_ABS = 12.0
-    _SPEICHER_LU = 20.0
+    _SPEICHER_UM = 24.0
+    _SPEICHER_LU = 18.3
+    _SPEICHER_UNB = 20 * 16.0 + 46 * 4.0
     _SPEICHER_AUFBAU = 70.0
-    _SPEICHER_FEST = 40e6
+    _SPEICHER_FEST = 14e6
     # Vor der ersten Zerlegung ist nnz(L+U) nicht bekannt (SciPy bietet
     # keine rein symbolische Zerlegung). Geschätzt nach dem Füllgesetz
     # zweidimensionaler Gitter, nnz(L+U) = k·√(T·N)·log₂N (T Triplets,
-    # N Unbekannte). k hängt vom Bohrbild ab — dichte Mündungsblöcke
-    # füllen mehr — und lag an allen Beispielprojekten (fein und grob)
-    # zwischen 1,37 und 2,70; die Spanne _FUELL_K trägt 10 % Rand.
-    _FUELL_K = (1.2, 3.0)
-    # Triplets je Filmzelle und Frequenz (Flächenleitwerte, Diagonale,
-    # Membrankopplung), gezählt 11,1–12,4
-    _FILM_TRIPLETS = 12.5
+    # N Unbekannte). k hängt vom Bohrbild und von der Ordnung ab und lag
+    # an allen Beispielprojekten (fein und grob) zwischen 0,99 und 1,51
+    # (METIS) bzw. 1,17 und 1,93 (MMD); die Spanne _FUELL_K deckt beide
+    # mit mindestens 10 % Rand.
+    _FUELL_K = (0.85, 2.12)
 
     # Massenfaktor der Kette (Gegenprobe 55): 8/(z1²·g) statt des
     # Rayleigh-Werts der statischen Form (Parabel 4/3). Damit sind
@@ -6978,9 +7135,12 @@ class MicrophoneCapsule:
         g_geo = max((q0 + Nr) * dphi, 1.0 / ((q0 + 0.5) * dphi)) * sw_max
         G_s = self._EQUI_SHORT * g_geo * h_ref ** 3 / (12.0 * MU_AIR)
         eq_r, eq_c, eq_v = [], [], []
+        kond = bool(self._MUENDUNG_KONDENSIERT)
 
         def _short(cells_list, film):
             for cells in (cells_list or []):
+                if kond:
+                    continue
                 k = cells.size
                 if k < 2:
                     continue
@@ -7007,8 +7167,38 @@ class MicrophoneCapsule:
         if arch != "single":
             _short(bhr_cells, 1)
 
+        # EINE UNBEKANNTE JE MÜNDUNG (Gegenprobe 81): dof ordnet jeder Zelle
+        # (Film-, Membranzellen, Knoten) ihre Unbekannte zu; die Zellen
+        # einer Mündung teilen sich eine, Mündungen mit gemeinsamen Zellen
+        # (überlappende Löcher) ebenso — wie bisher der Kurzschluss. Das
+        # System wird zu Pᵀ·S·P mit x = P·y (Zellwert = Wert seiner
+        # Unbekannten). Hinten Platz für die zwei Ringraumknoten.
+        dof = None
+        if kond:
+            from scipy.sparse import coo_matrix
+            from scipy.sparse.csgraph import connected_components
+            n_ges = off_n + n_nodes + 2
+            von, nach = [], []
+            for fi, mouths in enumerate(film_mouths):
+                for mo in mouths:
+                    aa = fi * NF + mo[0]
+                    von.append(np.full(aa.size, aa[0]))
+                    nach.append(aa)
+            von = np.concatenate(von) if von else np.zeros(0, dtype=int)
+            nach = np.concatenate(nach) if nach else np.zeros(0, dtype=int)
+            _, marke = connected_components(
+                coo_matrix((np.ones(von.size), (von, nach)),
+                           shape=(n_ges, n_ges)), directed=False)
+            # aufsteigend nach der ersten Zelle: Filme, Membranen, Knoten
+            # bleiben in ihrer Reihenfolge
+            _, erste, zu = np.unique(marke, return_index=True,
+                                     return_inverse=True)
+            rang = np.empty(erste.size, dtype=int)
+            rang[np.argsort(erste)] = np.arange(erste.size)
+            dof = rang[zu]
+
         self._g3d = dict(
-            Np=Np_, Nr=Nr, Nr_m=Nr_m, dr=dr, drm=drm, dphi=dphi,
+            dof=dof, Np=Np_, Nr=Nr, Nr_m=Nr_m, dr=dr, drm=drm, dphi=dphi,
             r_f=r_f, r_m=r_m, A_f=A_f, A_m=A_m, A_fw=A_fw, A_mw=A_mw,
             i_frei=(i_lo, i_hi), a_c=a_c, NF=NF, NM=NM, q0=q0,
             arch=arch, n_films=n_films, n_mem=n_mem, n_nodes=n_nodes,
@@ -7096,35 +7286,203 @@ class MicrophoneCapsule:
             neu += 1
         return neu
 
+    def _interpolation_3d_speicher(self):
+        """Interpolierte 3D-Ausgaben {ω: Ausgaben} zum aktuellen Zustand
+        (Gegenprobe 82), None ohne. GETRENNT vom Lösungsspeicher, damit
+        ein interpolierter Wert nie als gerechneter weitergereicht wird
+        (loesungen_3d, gespeicherte Voreinstellung, andere Sitzungen)."""
+        eintrag = self._g3d.get("_interpolation")
+        if eintrag is None or eintrag[0] != self._solve_3d_state():
+            return None
+        return eintrag[1]
+
+    def interpolation_3d_verwerfen(self):
+        """Interpolierte 3D-Ausgaben löschen; danach rechnet _solve_3d
+        jede noch nicht gerechnete Frequenz selbst."""
+        if self.squeeze_model == "3d":
+            self._g3d.pop("_interpolation", None)
+
+    def interpolation_3d(self, f_hz, rechnen=None, fortschritt=None):
+        """3D-Ausgaben auf dem Frequenzplan ``f_hz`` [Hz] aus wenigen
+        gerechneten Frequenzen (Gegenprobe 82).
+
+        Die Ausgaben des Feldlösers sind glatte Funktionen der Frequenz
+        mit wenigen Resonanzen. Eine gemeinsame rationale Funktion in jω
+        (mengenwertiges AAA, s. _aaa_anpassen) beschreibt sie alle.
+        Welche Frequenzen gerechnet werden, entscheidet sich unterwegs:
+
+        1. Start mit _INTERPOL_START logarithmisch verteilten Frequenzen;
+           schon gerechnete des Plans zählen mit.
+        2. Jede Runde rechnet vier neue: zwei, wo sich zwei Anpassungen
+           verschiedenen Grades am meisten unterscheiden, zwei in den
+           größten Lücken. An ihnen ist der Fehler der VORHERIGEN
+           Anpassung GEMESSEN, nicht geschätzt.
+        3. Fertig ist die Interpolation erst, wenn gemessener Fehler und
+           Schätzung in _INTERPOL_RUNDEN Runden nacheinander unter
+           _INTERPOL_TOL liegen. Der Schätzer allein spart rund ein
+           Drittel, hält die Grenze aber nicht immer ein: an 63
+           ausgedünnten Plänen von sieben Kapseln lag die wahre
+           Abweichung bis zum 3,7-Fachen darüber, mit den Kontroll-
+           frequenzen immer darunter (höchstens 0,55-fach).
+
+        Gelingt das nicht, wird jede Frequenz des Plans gerechnet.
+        Interpoliert wird nur zwischen Planfrequenzen, nie über sie
+        hinaus, und an gerechneten gilt der gerechnete Wert.
+
+        ``rechnen(liste)`` rechnet die Frequenzen [Hz] in diese Kapsel
+        (die App: in Arbeiterprozessen); ohne Angabe _solve_3d.
+        ``fortschritt(gerechnet, abweichung)`` nach jeder Runde.
+        Rückgabe {'plan', 'gerechnet', 'interpoliert': Zahl der
+        Frequenzen; 'fehler': größte gemessene Abweichung an den
+        Kontrollfrequenzen der letzten Runden, relativ (None ohne
+        Interpolation); 'kontrollen': ihre Zahl; 'erreicht': bool;
+        'versucht': bool — mindestens eine Runde gerechnet}."""
+        self.interpolation_3d_verwerfen()
+        f = np.unique(np.asarray(f_hz, dtype=float))
+        om = 2.0 * np.pi * f
+        n = f.size
+        if rechnen is None:
+            def rechnen(liste):
+                self._solve_3d(2.0 * np.pi * np.asarray(liste, dtype=float))
+
+        def _hole(idx):
+            """Fehlende Frequenzen rechnen; False, wenn eine ausbleibt."""
+            fehlt = [i for i in idx if float(om[i]) not in loes]
+            if fehlt:
+                rechnen([float(f[i]) for i in fehlt])
+                loes.update(self.loesungen_3d())
+            return all(float(om[i]) in loes for i in idx)
+
+        gemessen = []
+
+        def _bericht(fehler=None, kontrollen=0, erreicht=False):
+            da = sum(1 for o in om if float(o) in loes)
+            return {"plan": n, "gerechnet": da, "interpoliert": n - da,
+                    "fehler": fehler, "kontrollen": kontrollen,
+                    "erreicht": erreicht, "versucht": bool(gemessen)}
+
+        loes = self.loesungen_3d()
+        fehlend = [i for i in range(n) if float(om[i]) not in loes]
+        if (n < self._INTERPOL_MIN or not fehlend or not self._REUSE_3D
+                or f[0] <= 0.0):
+            _hole(fehlend)
+            return _bericht()
+        lf = np.log(f)
+        z = 1j * om
+        sperre = max(2, n // 60)
+        ziele = np.linspace(lf[0], lf[-1], self._INTERPOL_START)
+        neu = sorted({int(np.argmin(np.abs(lf - x))) for x in ziele})
+        if not _hole(neu):
+            return _bericht()
+        while True:
+            idx = [i for i in range(n) if float(om[i]) in loes]
+            if len(idx) >= self._INTERPOL_MAX or len(idx) >= n - 4:
+                _hole(range(n))
+                return _bericht()
+            X = np.array([_ausgaben_3d(loes[float(om[i])]) for i in idx])
+            spalten = _spalten_3d(X)
+            if spalten is None:             # Nullstelle auf der jω-Achse
+                _hole(range(n))
+                return _bericht()
+            R, schaetz = _aaa_zwei_grade(z, idx, X[:, spalten])
+            letzte = gemessen[-self._INTERPOL_RUNDEN:]
+            # eine Runde zählt nur, wenn auch der Schätzer zustimmt
+            gut = (len(gemessen) >= self._INTERPOL_RUNDEN
+                   and max(max(e, u) for e, u, _ in letzte)
+                   < self._INTERPOL_TOL)
+            if gut and schaetz.max() < self._INTERPOL_TOL:
+                break
+            wahl = []
+            s_ = schaetz.copy()
+            for _ in range(2):              # wo die Anpassung unsicher ist
+                q = int(np.argmax(s_))
+                if s_[q] <= 0.0:
+                    break
+                wahl.append(q)
+                s_[max(0, q - sperre):q + sperre + 1] = 0.0
+            besetzt = sorted(set(idx) | set(wahl))
+            while len(wahl) < 4:            # Mitte der größten Lücke
+                l_ = np.array([lf[b] - lf[a] if b > a + 1 else 0.0
+                               for a, b in zip(besetzt[:-1], besetzt[1:])])
+                q = int(np.argmax(l_))
+                if l_[q] <= 0.0:
+                    break
+                a, b = besetzt[q], besetzt[q + 1]
+                m = a + 1 + int(np.argmin(np.abs(
+                    lf[a + 1:b] - 0.5 * (lf[a] + lf[b]))))
+                wahl.append(m)
+                besetzt = sorted(besetzt + [m])
+            unsicher = float(schaetz.max())
+            if not _hole(wahl):
+                return _bericht()
+            wahr = np.array([_ausgaben_3d(loes[float(om[i])])
+                             for i in wahl])[:, spalten]
+            fehler = float(np.max(np.abs(R[wahl] - wahr) / np.abs(wahr)))
+            fehler = fehler if np.isfinite(fehler) else np.inf
+            gemessen.append((fehler, unsicher, len(wahl)))
+            if fortschritt is not None:
+                fortschritt(len(idx) + len(wahl), max(fehler, unsicher))
+        voll = np.zeros((n, X.shape[1]), dtype=complex)
+        voll[:, spalten] = R
+        # doppelte Spalten (Ein-Membran-Bauformen: B = X) von ihrem Original
+        for q, von in _doppelte_3d(X):
+            voll[:, q] = voll[:, von]
+        muster = loes[float(om[idx[0]])]
+        self._g3d["_interpolation"] = (self._solve_3d_state(), {
+            float(om[i]): _eintrag_3d(voll[i], muster) for i in range(n)
+            if float(om[i]) not in loes})
+        return _bericht(max(e for e, _, _ in letzte),
+                        sum(k for _, _, k in letzte), True)
+
     def _triplets_3d_vorab(self):
         """(Unbekannte, Triplets) des 3D-Systems je Frequenz, gezählt aus
         dem Gitter vor dem ersten Aufbau (Gegenprobe 80): die statischen
-        Einträge, die Lochzweitore (je Loch ein voller Block über beide
-        Fußabdrücke bzw. Fußabdruck und Sammelknoten) und
-        _FILM_TRIPLETS je Filmzelle."""
+        Einträge, Film, Membran, Lochstubs und die Lochzweitore (je Loch
+        vier Einträge, mit dem alten Kurzschluss ein voller Block). Eine
+        obere Schranke: im Druckfeld fällt die Zeile des Frontknotens
+        weg, das zählt hier nicht."""
         g = self._g3d
         nf, NF = g["n_films"], g["NF"]
         # + die Ringraumknoten des Randspalts (höchstens zwei)
         N = nf * NF + g["n_mem"] * g["NM"] + g["n_nodes"] + 2
-        t = len(g["static"][0]) + self._FILM_TRIPLETS * nf * NF
+        NM, Np_, n_mem = g["NM"], g["Np"], g["n_mem"]
+        # je Film radiale und azimutale Flächen (je vier) und Speicherung,
+        # je Membranseite Quelle im Film und Stub-Ring, dazu der Membran-
+        # ring über dem Ringraum
+        n_seiten = n_mem if g["arch"] == "dual_diaphragm" else nf
+        t = (len(g["static"][0]) + nf * (9 * NF - 4 * Np_)
+             + n_seiten * NF + n_mem * NM + g["n_nodes"])
+        if NM > NF and self._ANNULUS_COUPLED:
+            t += 2 * n_seiten * (NM - NF)
+        if g["stub_cell"] is not None:
+            t += n_seiten * Np_
+        if g["arch"] != "dual":                 # Membranfluss am Knoten
+            t += n_mem * NM
+        for k in (("bhf_cells",) if g["arch"] == "single"
+                  else ("bhf_cells", "bhr_cells")):
+            t += sum(c.size for c in g[k] or [])
+        kond = g["dof"] is not None             # eine Unbekannte je Mündung
+        if kond:
+            N = int(g["dof"][-1]) + 1
         if g["th_cells"] is not None:           # einteilig: Film 0 ↔ 1
-            t += sum((2 * c.size) ** 2 for c in g["th_cells"])
+            t += sum(4 * c.size for c in g["th_cells"])
         elif g["th_cf"] is not None:            # K67: Film 0/1 ↔ 2
-            t += sum((a.size + b.size) ** 2
-                     for a, b in zip(g["th_f"], g["th_cf"]))
-            t += sum((a.size + b.size) ** 2
-                     for a, b in zip(g["th_r"], g["th_cr"]))
+            t += sum(4 if kond else (a.size + b.size) ** 2
+                     for a, b in (*zip(g["th_f"], g["th_cf"]),
+                                  *zip(g["th_r"], g["th_cr"])))
         else:                                   # Loch ↔ Sammelknoten
             for cells in (g["th_f"] or []) + (g["th_r"] or []):
-                t += (cells.size + 1) ** 2
+                t += 4 if kond else (cells.size + 1) ** 2
         return N, float(t)
 
-    def _speicher_loesung_3d(self, t, n_s, n_lu):
+    def _speicher_loesung_3d(self, n, t, n_s, n_lu):
         """Spitzenspeicher einer 3D-Frequenz über dem Stand nach dem Bau
-        [Byte] aus Triplets ``t``, Einträgen von S ``n_s`` und von L+U
-        ``n_lu`` (Gegenprobe 80): der größere von Aufbau und Zerlegung."""
-        zerlegung = (self._SPEICHER_S * t + self._SPEICHER_ABS * n_s
-                     + self._SPEICHER_LU * n_lu + self._SPEICHER_FEST)
+        [Byte] aus Unbekannten ``n``, Triplets ``t``, Einträgen von S
+        ``n_s`` und von L+U ``n_lu`` (Gegenproben 80/81): der größere von
+        Aufbau und Zerlegung."""
+        zerlegung = (self._SPEICHER_S * t + self._SPEICHER_UM * n_s
+                     + self._SPEICHER_LU * n_lu + self._SPEICHER_UNB * n
+                     + self._SPEICHER_FEST)
         return float(max(self._SPEICHER_AUFBAU * t, zerlegung))
 
     def speicher_3d(self):
@@ -7158,21 +7516,76 @@ class MicrophoneCapsule:
         groesse = getattr(self, "_lu_3d_groesse", None)
         t = getattr(self, "_roh_3d", None)
         if groesse is not None and t is not None:
-            _, n_s, n_lu = groesse
-            m = self._speicher_loesung_3d(t, n_s, n_lu)
+            n, n_s, n_lu = groesse
+            m = self._speicher_loesung_3d(n, t, n_s, n_lu)
             return {"kapsel": kapsel, "loesung": (m, m), "gezaehlt": True}
         N, t = self._triplets_3d_vorab()
         lo, hi = (self._speicher_loesung_3d(
-            t, t, k * np.sqrt(t * N) * np.log2(N)) for k in self._FUELL_K)
+            N, t, t, k * np.sqrt(t * N) * np.log2(N)) for k in self._FUELL_K)
         return {"kapsel": kapsel, "loesung": (lo, hi), "gezaehlt": False}
+
+    def _ordnung_3d(self, S):
+        """Füllungsarme Ordnung p der Unbekannten von S (S[p][:, p] wird
+        zerlegt), einmal je Muster gerechnet (Gegenprobe 81).
+
+        Das Muster des 3D-Systems hängt nicht von der Frequenz ab; bis
+        Gegenprobe 80 ordnete SuperLU es trotzdem bei jeder neu. Mit
+        pymetis ist es die geschachtelte Zerlegung von METIS (an der
+        Voreinstellung fein ~1,3 s je Kapsel, danach rund die halbe
+        Rechenzeit je Frequenz), sonst die bisherige Ordnung MMD auf
+        A+Aᵀ. SciPy gibt sie nur zusammen mit einer Zerlegung heraus;
+        eine unvollständige, die außer der Diagonale alles verwirft,
+        liefert dieselbe Ordnung in einem Bruchteil der Zeit.
+        ``_ordnung_art`` nennt das benutzte Verfahren, ``_ordnung_zeit``
+        seine Dauer [s]."""
+        alt = getattr(self, "_ordnung_3d_merk", None)
+        if (alt is not None and alt[0] == self._LU_ORDNUNG
+                and np.array_equal(alt[1], S.indptr)
+                and np.array_equal(alt[2], S.indices)):
+            return alt[3]
+        t0 = _time.perf_counter()
+        n = S.shape[0]
+        spalte = np.repeat(np.arange(n), np.diff(S.indptr))
+        p, art = None, "mmd"
+        if self._LU_ORDNUNG == "auto" and n > 1000:
+            try:
+                import pymetis
+                from scipy.sparse import csr_matrix
+                neben = S.indices != spalte
+                A = csr_matrix((np.ones(int(neben.sum()), dtype=np.int8),
+                                (S.indices[neben], spalte[neben])),
+                               shape=S.shape)
+                A = (A + A.T).tocsr()
+                A.sort_indices()
+                p = np.asarray(pymetis.nested_dissection(
+                    pymetis.CSRAdjacency(A.indptr, A.indices))[0], dtype=int)
+                art = "metis"
+                if not np.array_equal(np.sort(p), np.arange(n)):
+                    p, art = None, "mmd"
+            except Exception:        # Paket fehlt oder scheitert: SciPy
+                p, art = None, "mmd"
+        if p is None:
+            from scipy.sparse import csc_matrix
+            from scipy.sparse.linalg import spilu
+            M = csc_matrix((np.where(S.indices == spalte, 1.0, 1e-12),
+                            S.indices, S.indptr), shape=S.shape)
+            p = np.argsort(spilu(
+                M, drop_tol=0.5, fill_factor=1.0,
+                permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+                options=dict(SymmetricMode=True)).perm_c)
+        self._ordnung_3d_merk = (self._LU_ORDNUNG, S.indptr.copy(),
+                                 S.indices.copy(), p)
+        self._ordnung_art = art
+        self._ordnung_zeit = _time.perf_counter() - t0
+        return p
 
     def _lu_solve_3d(self, S, rhs):
         """Löst das 3D-System S·x = rhs (Gegenprobe 57).
 
         Das System ist strukturell symmetrisch (Film-, Membran- und
         Knotenkopplungen wirken wechselseitig). SuperLU zerlegt es
-        deshalb mit symmetrischer Ordnung (MMD auf A+Aᵀ) und
-        Diagonal-Pivots. Die übliche pivotisierende Zerlegung (COLAMD mit
+        deshalb mit symmetrischer Ordnung (_ordnung_3d, einmal je
+        Kapsel) und Diagonal-Pivots. Die übliche pivotisierende Zerlegung (COLAMD mit
         Zeilentausch nach Betrag) tauschte Zeilen und zerstörte damit die
         füllungsarme Ordnung: an der Doppel-Backplate 101 statt 8,6 Mio.
         Einträge in L+U und 137 statt 1,4 s je Frequenz.
@@ -7194,11 +7607,10 @@ class MicrophoneCapsule:
         """
         from scipy.sparse.linalg import splu
         self._lu_3d_count = getattr(self, "_lu_3d_count", 0) + 1
-        abs_S = abs(S)
 
         def _berr(x):
             r = np.abs(S @ x - rhs)
-            den = abs_S @ np.abs(x) + np.abs(rhs)
+            den = abs(S) @ np.abs(x) + np.abs(rhs)
             with np.errstate(invalid="ignore", divide="ignore"):
                 q = np.where(den > 0.0, r / den,
                              np.where(r > 0.0, np.inf, 0.0))
@@ -7206,10 +7618,15 @@ class MicrophoneCapsule:
 
         if self._LU_SYMMETRIC:
             try:
-                lu = splu(S, permc_spec="MMD_AT_PLUS_A",
+                p = self._ordnung_3d(S)
+                S_um = S[p][:, p].tocsc()
+                _speicher_zurueckgeben()
+                lu = splu(S_um, permc_spec="NATURAL",
                           diag_pivot_thresh=0.0,
                           options=dict(SymmetricMode=True))
-                x = lu.solve(rhs)
+                del S_um
+                x = np.empty(rhs.shape, dtype=complex)
+                x[p] = lu.solve(rhs[p])
                 berr = _berr(x)
                 if np.all(np.isfinite(x)) and berr <= self._LU_BERR_MAX:
                     self._lu_3d_info = ("symmetrisch", berr, int(lu.nnz))
@@ -7247,10 +7664,12 @@ class MicrophoneCapsule:
         stattdessen (X_f, X_r, P_n, Q_n): Frontknotendruck und Fluss von
         der Quelle ins Netzwerk bei p_front = 1 (s. pressure_response). Je Frequenz wird das dünn besetzte
         Gesamtsystem (einteilig: 2 Filme + 2 Membranfelder, ~24k
-        Unbekannte; K67-Modus mit Zwischenspalt: 3 Filme, ~30k)
-        einmal LU-faktorisiert — das 3D-Modell ist damit DEUTLICH
-        langsamer als 1D/2D (Sekundenbereich pro Frequenzpunkt);
-        für Frequenzgänge empfiehlt sich n_points <= 150.
+        Unbekannte; K67-Modus mit Zwischenspalt: 3 Filme, ~30k; fein
+        ein Mehrfaches) einmal LU-faktorisiert — das 3D-Modell ist damit
+        DEUTLICH langsamer als 1D/2D (grob ~0,1–1 s, fein bis ~3 s je
+        Frequenz). Für lange Frequenzpläne füllt interpolation_3d den
+        Lösungsspeicher mit wenigen gerechneten Frequenzen (Gegenprobe
+        82); die Werte liegen getrennt von den gerechneten.
 
         WIEDERVERWENDUNG (Gegenprobe 56): eine schon gelöste Frequenz wird
         nicht erneut faktorisiert, sondern aus dem Lösungsspeicher
@@ -7285,6 +7704,7 @@ class MicrophoneCapsule:
         idx_all = np.arange(NF)
         i_of = idx_all // Np_
         srows, scols, svals = g["static"]
+        dof = g["dof"]
         arch = g["arch"]
         n_films, n_mem, n_nodes = g["n_films"], g["n_mem"], g["n_nodes"]
         off_w = n_films * NF
@@ -7318,12 +7738,16 @@ class MicrophoneCapsule:
                              if self._OUTPUT_EXACT_3D else w_vol),
                   "membrane": -rhs_w}
         speicher = self._solve_3d_cache()
+        interpoliert = self._interpolation_3d_speicher()
 
         def _two_port_stamp(rows, cols, vals, ca, offa, cb, offb,
                             Y11, Y12, Y22):
             """Reziprokes Zweitor zwischen zwei Zellgruppen (Port-Druck =
             Gruppenmittel, Fluss gleichverteilt): äußere Produkte der
-            Fußabdrücke."""
+            Fußabdrücke. Mit einer Unbekannten je Mündung genügt je
+            Gruppe EINE Zelle (Pᵀ·S·P fasst den Block ohnehin zusammen)."""
+            if dof is not None:
+                ca, cb = ca[:1], cb[:1]
             na, nb = ca.size, cb.size
             aa = offa + ca
             bb = offb + cb
@@ -7370,6 +7794,8 @@ class MicrophoneCapsule:
         for fidx, om in enumerate(omega):
             treffer = (speicher.get(float(om)) if speicher is not None
                        else None)
+            if treffer is None and interpoliert is not None:
+                treffer = interpoliert.get(float(om))
             if treffer is not None:
                 Xf[fidx], Xr[fidx], Bf[fidx], Br[fidx] = treffer[weight]
                 if treffer["recip"] is not None:
@@ -7769,7 +8195,11 @@ class MicrophoneCapsule:
                 R_ = np.append(R_, off_n + 0)
                 C_ = np.append(C_, off_n + 0)
                 V_ = np.append(V_, complex(d_n))
-            S = coo_matrix((V_, (R_, C_)), shape=(N_tot, N_tot)).tocsc()
+            n_unb = N_tot
+            if dof is not None:             # eine Unbekannte je Mündung
+                R_, C_ = dof[R_], dof[C_]
+                n_unb = int(dof[N_tot - 1]) + 1
+            S = coo_matrix((V_, (R_, C_)), shape=(n_unb, n_unb)).tocsc()
             self._roh_3d = R_.size          # Triplets vor dem Summieren
             del R_, C_, V_
             rhs = np.zeros((N_tot, 2), dtype=complex)
@@ -7782,7 +8212,15 @@ class MicrophoneCapsule:
             else:                                    # single
                 rhs[off_n + 0, 0] = d_n              # p_front am Frontknoten
                 rhs[off_n + 1, 1] = src_bk           # p_rear an der Kette
-            x = self._lu_solve_3d(S, rhs)
+            if dof is None:
+                x = self._lu_solve_3d(S, rhs)
+            else:
+                # die Quellen sitzen nur an den Knoten (Pᵀ·rhs), jede
+                # Zelle bekommt den Wert ihrer Unbekannten (x = P·y)
+                kn = np.arange(off_n, N_tot)
+                rhs_k = np.zeros((n_unb, 2), dtype=complex)
+                rhs_k[dof[kn]] = rhs[kn]
+                x = self._lu_solve_3d(S, rhs_k)[dof[:N_tot]]
             neu = {"recip": None, "knoten": None}
             for w_name, w_v in w_outs.items():
                 # Elektrodenbereich (die ersten NF Membranzellen) bzw. die
@@ -10050,7 +10488,7 @@ class MicrophoneCapsule:
 # 3D-Frequenzen in Arbeiterprozessen (Gegenprobe 75)
 # ===========================================================================
 # Jede Frequenz der 3D-Feldlösung ist ein eigenes, unabhängiges System
-# (Aufbau + LU-Zerlegung, beim feinen K67-Gitter ~12 s und ~2,1 GB). Ein
+# (Aufbau + LU-Zerlegung, beim feinen K67-Gitter ~2 s und ~0,5 GB). Ein
 # Arbeiterprozess baut die Kapsel EINMAL aus ihren Bauparametern und löst
 # die ihm zugeteilten Frequenzen; zurück gehen nur die Einträge des
 # Lösungsspeichers (~1 kB je Frequenz), die der Aufrufer mit

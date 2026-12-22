@@ -9,3 +9,10 @@ plotly>=5.20
 pandas>=2.2.2
 # drosselt die BLAS-Threads auch dann, wenn numpy vor der App geladen ist
 threadpoolctl>=3.1
+# OPTIONAL (Gegenprobe 81): bessere Ordnung für das 3D-Gleichungssystem,
+# rund ein Drittel weniger Rechenzeit je Frequenz. Fehlt das Paket, rechnet
+# die App mit der Ordnung aus SciPy, mit denselben Ergebnissen. Die Marker
+# lassen nur Systeme zu, für die es fertig gebaut vorliegt (Linux x86-64
+# samt Streamlit Cloud, macOS Intel und Apple Silicon, Python 3.10–3.14):
+# anderswo müsste pip es übersetzen, und die Installation könnte scheitern.
+pymetis>=2025.2; python_version >= "3.10" and python_version < "3.15" and (sys_platform == "darwin" or (sys_platform == "linux" and platform_machine == "x86_64"))

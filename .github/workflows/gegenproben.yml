@@ -7,7 +7,9 @@
 #                   Gegenprobe 59 überspringt sich dann selbst.
 # mindestversionen: die App-Proben (tests/test_app_projekte.py) mit den
 #                   Untergrenzen aus requirements.txt — bis hier nur von Hand
-#                   geprüft.
+#                   geprüft. Hier fehlt das optionale pymetis: der Lauf
+#                   prüft damit auch die Ordnung ohne das Paket
+#                   (Gegenprobe 81).
 name: Gegenproben
 
 on:

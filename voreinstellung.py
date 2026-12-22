@@ -2,8 +2,9 @@
 """Gespeicherte Ergebnisse der App-Voreinstellung (Gegenprobe 63 f).
 
 Die Voreinstellung der App ist die experimentelle K67 mit 45 µm
-Zwischenspalt im FEINEN 3D-Feldmodell: ~13 s je Frequenzpunkt, beim Start
-also weit über eine Stunde. Ihre Ergebnisse (Frequenzgang, Richt-
+Zwischenspalt im FEINEN 3D-Feldmodell: ~2 s je Frequenz (bis Gegenprobe
+81 ~8–13 s), zusammen Minuten. Gerechnet wird jede der 406 Frequenzen,
+nicht interpoliert (Gegenprobe 82). Ihre Ergebnisse (Frequenzgang, Richt-
 diagramme, Diagnose, Summary in beiden Sprachen und die Kennwerte der
 Kapsel für die Anzeige) liegen deshalb fertig in
 ``assets/voreinstellung.json`` — NUR für genau diesen Parametersatz. Jede
@@ -20,7 +21,7 @@ jeweils als Syntaxbaum ohne Kommentare und Docstrings: eine reine
 Kommentaränderung lässt die Datei gültig, jede Codeänderung macht sie
 ungültig. Dann zeigt die App den Grund und rechnet die Voreinstellung
 erst auf Knopfdruck — veraltete Ergebnisse erscheinen nie still, und eine
-Stundenrechnung startet nie von selbst (in der Streamlit Cloud drosselte
+lange Rechnung startet nie von selbst (in der Streamlit Cloud drosselte
 das die App). Beim Start baut die App die Kapsel nicht: ihre Kennwerte
 für die Anzeige stehen mit in der Datei.
 
@@ -32,7 +33,7 @@ Richtfrequenzen, setzt die App sie ein und rechnet nur die neuen
 Frequenzen. Hier liegt auch der Prozess-Speicher, mit dem 3D-Lösungen
 eine neue Sitzung (Neuladen der Seite) überstehen.
 
-Neu erzeugen (nach jeder Modelländerung; seriell ~1,5 h, die
+Neu erzeugen (nach jeder Modelländerung; auf 4 Kernen ~4 min, die
 3D-Frequenzen rechnen parallel in Arbeiterprozessen, soweit Kerne und
 Speicher reichen):
 

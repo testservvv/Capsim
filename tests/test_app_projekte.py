@@ -4,6 +4,7 @@ import glob
 import json
 import logging
 import os
+import time
 import warnings
 
 import numpy as np
@@ -376,14 +377,14 @@ def test_gp63e_ausgeblendete_felder_behalten_wert(app):
 
 def _voreinstellung_gueltig(A):
     """Gespeicherte Ergebnisse der Voreinstellung laden — oder sofort mit
-    der Anleitung abbrechen (sonst rechnete die App über eine Stunde)."""
+    der Anleitung abbrechen (sonst rechnete die App minutenlang)."""
     import voreinstellung as V
     key = A._ergebnis_schluessel(A.DEFAULTS)
     erg, zus, meta = V.laden(key, V.fingerabdruck(
         key, A._VOREINSTELLUNG_FUNKTIONEN))
     if erg is None:
         pytest.fail(f"Gespeicherte Voreinstellung: {meta} — neu erzeugen "
-                    f"mit `python voreinstellung.py` (~1,5 h)")
+                    f"mit `python voreinstellung.py` (einige Minuten)")
     return key, erg, zus, meta
 
 
@@ -392,7 +393,7 @@ def _voreinstellung_gueltig(A):
 @pytest.mark.bem
 def test_gp63f_gespeicherte_voreinstellung(app):
     """Gegenprobe 63 f: die gespeicherte Voreinstellung ist das Modell."""
-    # Die Voreinstellung (K67, 45 µm, feines 3D) kostet ~1,5 h; die App
+    # Die Voreinstellung (K67, 45 µm, feines 3D) kostet Minuten; die App
     # setzt deshalb gespeicherte Ergebnisse ein (voreinstellung.py).
     # a) Ihr Fingerabdruck passt zum heutigen Modell, Parametersatz und
     #    den Rechenfunktionen der App.
@@ -403,7 +404,7 @@ def test_gp63f_gespeicherte_voreinstellung(app):
     #    und jeder andere Parametersatz bekommt nichts Gespeichertes.
     # d) Die App zeigt die Voreinstellung ohne Rechnung und ohne die Kapsel
     #    zu bauen (Kennwerte aus der Datei), mit Hinweis.
-    # e) Passt die Datei nicht, startet die Stundenrechnung NICHT von
+    # e) Passt die Datei nicht, startet die lange Rechnung NICHT von
     #    selbst (in der Streamlit Cloud drosselte das die App): Grund und
     #    Knopf, keine Diagramme. Der Schlüssel ist typnormiert.
     import time
@@ -803,7 +804,7 @@ def test_gp75b_3d_parallel_und_gespeicherte_loesungen(app):
     # d) GESPEICHERT: die Voreinstellung trägt ihre 3D-Lösungen; ist die
     #    Kapsel physikalisch die Voreinstellung (nur Punktzahl oder
     #    Richtfrequenzen anders), setzt die App sie ein: eine weitere
-    #    Richtfrequenz kostet genau eine Zerlegung statt ~85 min, eine
+    #    Richtfrequenz kostet genau eine Zerlegung statt aller 406, eine
     #    vorhandene keine — und trifft das gespeicherte Richtdiagramm.
     import tempfile
     import voreinstellung as V
@@ -976,17 +977,43 @@ def test_gp78_rueckfrage_vor_langer_3d_rechnung(app):
     assert float(2.0 * np.pi * 1000.0) in c.loesungen_3d()
     assert A._schaetze_3d(q, c)[:2] == (n, t) and c._lu_3d_count == 1
     assert abs(s - n * t / w) < 1e-9 * s
-    # b) in der App: feines Gitter mit 400 Punkten liegt weit über der
-    #    Grenze — eine Frequenz gerechnet, Schätzung und Knopf, keine
-    #    Ergebnisse
+    #    mit Interpolation (Gegenprobe 82) zählt die typische statt der
+    #    vollen Zahl, sobald der Plan lang genug ist
+    lang = dict(q, n_points=400)
+    n_l, t_l, w_l, s_l = A._schaetze_3d(lang, c, interpol=True)
+    assert abs(s_l - A._INTERPOL_TYP * t_l / w_l) < 1e-9 * s_l
+    assert A._schaetze_3d(lang, c)[3] > 4.0 * s_l
+    assert A._interpol_zahl(q, c, n) == (n, n, n), "kurzer Plan: alle"
+    # b) in der App, Interpolation aus: feines Gitter mit 400 Punkten liegt
+    #    weit über der Grenze — eine Frequenz gerechnet, Schätzung und
+    #    Knopf, keine Ergebnisse
     at = _app_lauf(A, dict(p, squeeze_3d=True, grid_3d_fine=True,
-                           n_points=400))
+                           n_points=400, interpol_3d=False))
     assert not at.exception, [e.value for e in at.exception]
     hinweis = [e.value for e in at.info if e.value.startswith(
         ("3D calculation", "3D-Rechnung"))]
     assert len(hinweis) == 1, [e.value for e in at.info]
     assert any(b.key == "btn_3d_start" for b in at.button)
     assert not at.metric, "vor der Freigabe keine Ergebnisse"
+    # c) mit Interpolation: künstlich langsamer Löser (5 s je Frequenz),
+    #    die Schätzung nennt die Spanne der zu rechnenden Frequenzen
+    loese = MicrophoneCapsule._solve_3d
+
+    def _langsam(self, *a, **k):
+        time.sleep(5.0 * max(1, A._erlaubte_kerne() or os.cpu_count() or 1))
+        return loese(self, *a, **k)
+    MicrophoneCapsule._solve_3d = _langsam
+    try:
+        at = _app_lauf(A, dict(p, squeeze_3d=True, grid_3d_fine=False,
+                               n_points=401))
+    finally:
+        MicrophoneCapsule._solve_3d = loese
+    assert not at.exception, [e.value for e in at.exception]
+    hinweis = [e.value for e in at.info if e.value.startswith(
+        "3D calculation")]
+    assert len(hinweis) == 1 and "25–140" in hinweis[0], hinweis
+    assert any(b.key == "btn_3d_start" for b in at.button)
+    assert not at.metric
     print(f"Rückfrage vor 3D: Debenham grob {t:.2f} s je Frequenz gemessen, "
           f"{n} fehlen, {w} Prozess(e), geschätzt {s:.0f} s; fein mit 400 "
           f"Punkten: Schätzung und Knopf, keine Ergebnisse  OK")
@@ -1266,7 +1293,7 @@ def test_gp66b_oberflaeche_in_beiden_sprachen(app):
     A = app
     # Die Voreinstellung läuft UNVERÄNDERT (feines 3D, aus den gespeicherten
     # Ergebnissen, Gegenprobe 63 f); passen die nicht mehr zum Modell,
-    # gleich abbrechen statt zweimal über eine Stunde zu rechnen.
+    # gleich abbrechen statt zweimal minutenlang zu rechnen.
     _voreinstellung_gueltig(A)
     laeufe = 0
     for lang in ("de", "en"):
@@ -1299,3 +1326,92 @@ def test_gp66b_oberflaeche_in_beiden_sprachen(app):
     print(f"Oberfläche in beiden Sprachen: {laeufe} App-Läufe "
           f"(Voreinstellung und {len(_BEISPIELE)} Beispiele, EN und DE) "
           f"ohne Fehler und ohne Text der anderen Sprache  OK")
+
+
+@pytest.mark.slow
+@pytest.mark.feld3d
+def test_gp82d_schalter_interpolation(app):
+    """Gegenprobe 82 d: der Schalter „3D-Frequenzen interpolieren“."""
+    # a) AN (Standard, auch für Projektdateien ohne den Schlüssel): die App
+    #    rechnet nur einen Teil der Frequenzen, zeigt Zahl und gemessene
+    #    Abweichung und merkt sich im Serverprozess NUR gerechnete.
+    # b) AUS: jede Frequenz gerechnet; kein interpolierter Wert bleibt.
+    #    Beide Frequenzgänge stimmen auf 0,03 dB überein (das Dreifache
+    #    der Schwelle), auch nahe den Auslöschungen bei 180° auf 0,1 dB.
+    # c) wieder AN: das vollständig gerechnete Ergebnis gilt weiter, ohne
+    #    Hinweis auf eine Interpolation.
+    # d) Die gespeicherte Voreinstellung (alle 406 gerechnet) erscheint in
+    #    beiden Stellungen sofort.
+    # e) Arbeiterprozesse liefern dasselbe wie die serielle Rechnung.
+    if not _HAS_SCIPY:
+        pytest.skip("SciPy fehlt (3D-Feldlöser)")
+    import voreinstellung as V
+    A = app
+    data, p = _projekt(A, os.path.join(_WURZEL, "examples",
+                                       "debenham_stereo_condenser.json"))
+    assert "interpol_3d" not in data["params"] and p["interpol_3d"] is True
+    q = dict(p, squeeze_3d=True, grid_3d_fine=False, n_points=150,
+             dir_freqs=[1000, 4000])
+    aus = json.loads(A._projekt_json(dict(q, interpol_3d=False), ""))
+    assert A._projekt_params(aus)[0]["interpol_3d"] is False
+    # der Schalter ändert weder Ergebnisschlüssel noch Fingerabdruck
+    key = A._ergebnis_schluessel(q)
+    assert key == A._ergebnis_schluessel(dict(q, interpol_3d=False))
+    plan = A._frequenzplan(q)
+    abdruck = V.fingerabdruck(A._physik_schluessel(key), A._BAU_FUNKTIONEN)
+
+    def _hinweis(at):
+        return [c.value for c in at.caption
+                if " of " in c.value and "interpolated" in c.value]
+    # a)
+    at = _app_lauf(A, q)
+    assert not at.exception, [e.value for e in at.exception]
+    speicher = at.session_state["_results_cache"]
+    assert set(speicher) == {A._interpol_schluessel(key)}
+    r_an = speicher[A._interpol_schluessel(key)]
+    h = _hinweis(at)
+    assert len(h) == 1 and f" of {plan.size} frequencies" in h[0], h
+    n_an = int(h[0].split(": ")[1].split(" of ")[0])
+    assert n_an < plan.size // 2 + 1, h
+    gemerkt = V.prozess_holen(abdruck)
+    assert sum(float(2.0 * np.pi * f) in gemerkt for f in plan) == n_an
+    # b)
+    _widget(at, "p_interpol_3d").set_value(False)
+    _lauf(at)
+    assert not _hinweis(at)
+    r_aus = at.session_state["_results_cache"][key]
+    gemerkt = V.prozess_holen(abdruck)
+    assert all(float(2.0 * np.pi * f) in gemerkt for f in plan)
+    d = float(np.max(np.abs(r_an["fr"]["amplitude_db"]
+                            - r_aus["fr"]["amplitude_db"])))
+    d180 = float(np.max(np.abs(r_an["aux"]["level_180_db"]
+                               - r_aus["aux"]["level_180_db"])))
+    assert d < 0.03 and d180 < 0.1, (d, d180)
+    # c)
+    _widget(at, "p_interpol_3d").set_value(True)
+    _lauf(at)
+    assert not _hinweis(at) and at.metric
+    # d)
+    for an in (True, False):
+        at = _app_lauf(A, dict(A.DEFAULTS, interpol_3d=an))
+        assert not at.exception
+        assert [c for c in at.caption
+                if c.value.startswith("Default model: stored")], an
+    # e)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c1, c2 = A.build_capsule(q), A.build_capsule(q)
+        for c in (c1, c2):      # wie in der App: eine Frequenz vorab gemessen
+            A._schaetze_3d(q, c, interpol=True)
+        b1 = A._interpoliere_3d(q, c1, prozesse=1)
+        b2 = A._interpoliere_3d(q, c2, prozesse=2)
+        H1 = c1.angle_responses(plan)["H"]
+        H2 = c2.angle_responses(plan)["H"]
+    assert b1["erreicht"] and b1["gerechnet"] == b2["gerechnet"] == n_an
+    assert getattr(c2, "_lu_3d_count", 0) == 1, "nur die Messung selbst"
+    e = max(float(np.max(np.abs(H1[w] / H2[w] - 1.0))) for w in H1)
+    assert e < 1e-6, f"seriell gegen parallel {e:.1e}"
+    print(f"Schalter Interpolation: an {n_an} von {plan.size} gerechnet, "
+          f"aus alle; Unterschied {d:.4f} dB (180° {d180:.4f} dB); nur "
+          f"gerechnete Lösungen gemerkt; Voreinstellung in beiden "
+          f"Stellungen gespeichert; parallel wie seriell ({e:.0e})  OK")
