@@ -95,6 +95,9 @@ def test_gp83c_kapsel(monkeypatch, stand):
        120 Mündungen aus dem Gegenlöser, auf 0,2 %.
     3) Wandlung aus derselben Energie: I_F ist die Ableitung von I_C nach
        der Modenauslenkung (Reziprozität), mit und ohne Vorspannung.
+       Und die Erweichung hängt nicht an der Rundung: der Spalt um
+       wenige 1e-15 geändert ändert sie um höchstens 2e-13 (vorher sprang
+       sie um 1e-12 und fiel je nach NumPy-Version anders aus).
     4) Richtung: C0 steigt, der Pull-in sinkt, die Leerlaufspannung sinkt
        (Kraft und dC steigen weniger als C0)."""
     K = MicrophoneCapsule
@@ -134,6 +137,10 @@ def test_gp83c_kapsel(monkeypatch, stand):
         I_F = k._electrode_integrals(profile=k._es_w)[0]
         rez = max(rez, abs((p[2] - m_[2]) / (2 * e) / I_F - 1.0))
     assert rez < 1e-4, f"dC/dw gegen I_F {rez:.1e}"
+    sprung = max(abs(k67_capsule(
+        air_gap=mit.h_gap * (1.0 + i * 1e-15)).softening_ratio
+        / mit.softening_ratio - 1.0) for i in (-4, -3, -2, -1, 1, 2, 3, 4))
+    assert sprung < 2e-13, f"Rundungssprung der Erweichung {sprung:.1e}"
     # 4)
     f = np.array([1000.0])
     db = float(20 * np.log10(abs(mit.transfer_function(f)[0]
@@ -150,4 +157,5 @@ def test_gp83c_kapsel(monkeypatch, stand):
           f"(Einzelsumme {100 * dev:+.2f} %), 60 V "
           f"{ohne.C_elec_0 * 1e12:.1f} → {mit.C_elec_0 * 1e12:.1f} pF, "
           f"Pull-in {ohne.U_pullin:.1f} → {mit.U_pullin:.1f} V, 1 kHz "
-          f"{db:+.2f} dB; dC/dw == I_F ({rez:.0e})  OK")
+          f"{db:+.2f} dB; dC/dw == I_F ({rez:.0e}); Erweichung "
+          f"rundungsfest ({sprung:.0e})  OK")

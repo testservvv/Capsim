@@ -3898,6 +3898,14 @@ größerer Membranspalt, aus 53 pF bei 0 V 67 statt 59 µm.
   ohne Vorspannung gemessen werden; die Grenzen sind unverändert. Ob der
   50-pF-Wert bei 0 V gemessen ist, ist nicht belegt.
 
+- **Gleiche Zahlen auf jedem Rechner:** Die Federerweichung hing ab der
+  12. Stelle von der Rundung ab; mit den Mindestversionen verfehlte sie
+  die gespeicherte Voreinstellung um 1,3·10⁻¹² (erlaubt 10⁻¹²). Ursache
+  waren die Auslöschung an der Matrixdiagonale und ein Randwert am
+  Pfosten, der nicht genau null war. Die Lösung wird jetzt mit dem
+  Residuum in Flussform nachgebessert und trifft eine 40-stellige
+  Rechnung auf 10⁻¹⁶. Die Reihen der Lochfelder sind auf 10⁻¹⁰ gerundet,
+  weit unter ihrer Genauigkeit.
 - **Speicherbilanz (Gegenprobe 80):** Die Lochfelder rechnen beim Bau der
   Kapsel, rund 10 MB fallen damit dort statt beim Lösen an; die
   Gesamtspitze ist gleich (`opti` grob 289 statt 288 MB). Der feste Posten

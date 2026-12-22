@@ -1230,7 +1230,10 @@ class _Lochfeld:
                 z += (kap**2 * (tk - np.pi * kern**2 / (g + d))
                       + np.pi * kern**2 / (g + d))
             y[i] = z / (2.0 * np.pi)
-        c = np.polynomial.chebyshev.chebfit(t, y, cls._GRAD)
+        # Gerundet weit unter der Genauigkeit der Reihe (~1e-5): sonst
+        # verstärkt die zweite Ableitung die Rundung verschiedener NumPy-
+        # Versionen, und dieselbe Kapsel fiele je Rechner anders aus
+        c = np.round(np.polynomial.chebyshev.chebfit(t, y, cls._GRAD), 10)
         s = 2.0 / (hi - lo)
         return (c, s * np.polynomial.chebyshev.chebder(c),
                 s**2 * np.polynomial.chebyshev.chebder(c, 2))
@@ -3504,7 +3507,7 @@ class MicrophoneCapsule:
         L[1, 1:] -= g
         # dynamische Modenform (die der Kette) auf demselben Gitter
         psi = self._form(u) / self._phi_max
-        self._st = dict(u=u, vol=vol, cs=cs, loecher=loecher, h0=h0, L=L,
+        self._st = dict(u=u, vol=vol, cs=cs, loecher=loecher, h0=h0, L=L, g=g,
                         tension=tension, ring=self.u_post > 0.0, psi=psi,
                         S=np.pi * self.a_mem**2)
 
@@ -3520,6 +3523,13 @@ class MicrophoneCapsule:
             k = [a + dichte * b for a, b in zip(k, feld.werte(g))]
         return k
 
+    def _st_membran(self, w):
+        """L·w als Differenz der Flüsse zwischen den Knoten: ohne die
+        Auslöschung an der Diagonale (~N²·Rundung, s. _st_compliance)."""
+        fluss = self._st["g"] * np.diff(w)
+        return (np.concatenate([fluss, [0.0]])
+                - np.concatenate([[0.0], fluss]))
+
     def _st_system(self, w, lam, sides=1.0):
         """Residuum F und Jacobi-Band J von L·w + λ·p̂(w)·vol = 0 samt
         Dirichlet-Zeilen; außerdem ∂F/∂λ und die örtliche Erweichung
@@ -3529,10 +3539,7 @@ class MicrophoneCapsule:
         _, k2, k3 = self._es_feld(st["h0"] - w, st)
         f = 0.5 * k2
         fp = sides * k3
-        Lw = L[1] * w
-        Lw[:-1] += L[0, 1:] * w[1:]
-        Lw[1:] += L[2, :-1] * w[:-1]
-        F = Lw + lam * f * vol
+        F = self._st_membran(w) + lam * f * vol
         J = L.copy()
         J[1] = J[1] + lam * fp * vol
         dFdl = f * vol
@@ -3664,7 +3671,14 @@ class MicrophoneCapsule:
         if st["ring"]:
             free[0] = 0.0
         J[1] = J[1] + soft * st["vol"] * free
-        dw = _solve_banded((1, 1), J, -st["vol"] * free)
+        dw = free * _solve_banded((1, 1), J, -st["vol"] * free)
+        # Nachbesserung mit dem Residuum in Flussform und Randwerten genau
+        # null: sonst hinge die Erweichung ab der 12. Stelle von der
+        # Rundung des Rechners ab
+        for _ in range(2):
+            rest = free * (st["vol"] + self._st_membran(dw)
+                           + soft * st["vol"] * dw)
+            dw = dw - free * _solve_banded((1, 1), J, rest)
         return float(np.dot(st["vol"], dw)) * st["S"]
 
     def _st_dual_pullin_lambda(self):
