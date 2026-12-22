@@ -1096,6 +1096,170 @@ _MELDUNGEN = {
 }
 
 
+def _i1_i0(x):
+    """I₁(x)/I₀(x): Kettenbruch rückwärts, ab x = 30 asymptotisch."""
+    x = np.asarray(x, dtype=float)
+    q = np.zeros_like(x)
+    for n in range(60, 0, -1):
+        q = 1.0 / (2.0 * n / np.maximum(x, 1e-300) + q)
+    y = 1.0 / np.maximum(x, 30.0)
+    asym = ((1 - 3 / 8 * y - 15 / 128 * y**2 - 105 / 1024 * y**3)
+            / (1 + 1 / 8 * y + 9 / 128 * y**2 + 75 / 1024 * y**3))
+    return np.where(x > 30.0, asym, q)
+
+
+def _k1_k0(x):
+    """K₁(x)/K₀(x) aus K_n = ∫exp(−x·cosh t)·cosh(n·t) dt (Trapezregel,
+    hier exponentiell genau)."""
+    x = np.asarray(x, dtype=float)[:, None]
+    t = np.linspace(0.0, 1.0, 201)[None, :] * np.arccosh(1.0 + 40.0 / x)
+    e = np.exp(-x * (np.cosh(t) - 1.0))
+    e[:, 0] *= 0.5
+    return np.sum(e * np.cosh(t), axis=1) / np.sum(e, axis=1)
+
+
+def _lochfeld_loesen(g, d, N, kern=0.0):
+    """Elektrisches Feld einer Lochmündung (Radius 1) gegenüber einer
+    ebenen Membran im Abstand ``g`` (Gegenprobe 83): Membran auf 1,
+    Platte, Lochwand und Boden in der Tiefe ``d`` auf 0.
+
+    Zwei Modenreihen, am Lochradius über das Band 0 < z < g gekoppelt:
+    außen φ = 1 − z/g + Σ b_n sin(nπz/g)·K₀, innen (Zylinder der Höhe
+    H = g + d) φ = 1 − z/H + Σ a_k sin(kπz/H)·I₀. Die b_n folgen aus der
+    Stetigkeit der Normalableitung (Galerkin, N Moden), die Kapazität aus
+    der Feldenergie; sie nähert sich dem Grenzwert von oben.
+
+    Rückgabe: (Z, κ). Z = C/ε0 über die beiden Plattenfelder 1/g (außen)
+    und 1/H (innen) hinaus; κ = Feld am Boden, gemittelt über einen
+    konzentrischen ``kern``, bezogen auf das Plattenfeld 1/H (1 ohne
+    Kern).
+    """
+    H = g + d
+    n = np.arange(1, N + 1)
+    k = np.arange(1, int(np.ceil(6 * N * H / g)) + 1)
+    al, be = n * np.pi / g, k * np.pi / H
+    sg = np.sin(be * g)
+    # ∫ sin(nπz/g)·sin(kπz/H) dz und ∫ (1 − z/g − [1 − z/H])·sin(kπz/H) dz
+    nen = al[:, None] ** 2 - be[None, :] ** 2
+    gleich = np.abs(nen) < 1e-9 * al[:, None] ** 2
+    S = np.where(gleich, 0.5 * g, -((-1.0) ** n * al)[:, None] * sg
+                 / np.where(gleich, 1.0, nen))
+    p = -sg / (be**2 * g)
+    Yi, Ya = be * _i1_i0(be), al * _k1_k0(al)
+    M = (2.0 / H) * (S * Yi) @ S.T + np.diag(0.5 * g * Ya)
+    b = np.linalg.solve(M, -(2.0 / H) * S @ (Yi * p))
+    a = (2.0 / H) * (b @ S + p)
+    Z = np.pi * (H * np.sum(a**2 * Yi) + g * np.sum(b**2 * Ya))
+    if kern <= 0.0:
+        return Z, 1.0
+    # Mittel von I₀(βr)/I₀(β) über r < kern: (2/βkern)·I₁(β·kern)/I₀(β),
+    # aus der Potenzreihe, für β > 60 asymptotisch (dort ~ e^(−β(1−kern)))
+    x = be * kern
+    m = 2.0 * np.arange(200)
+    v = np.exp(x - be) * np.sqrt(be / x)
+    klein = be < 60.0
+    v[klein] = [np.exp(np.logaddexp.reduce(m * np.log(0.5 * y) - 2.0 * _LN_FAK)
+                       - np.logaddexp.reduce(m * np.log(0.5 * z)
+                                             - 2.0 * _LN_FAK))
+                for y, z in zip(x[klein], be[klein])]
+    return Z, float(1.0 - H * np.sum(a * be * (-1.0) ** k
+                                     * (2.0 / x) * _i1_i0(x) * v))
+
+
+# ln(m!) für die Potenzreihe von I₀
+_LN_FAK = np.concatenate([[0.0], np.cumsum(np.log(np.arange(1, 200)))])
+
+
+class _Lochfeld:
+    """Kapazität einer Lochmündung über dem Spalt g, samt Streufeld an
+    der Lochkante (Gegenprobe 83).
+
+    ``werte(g)`` gibt T, −T′ und T″/2: T(g)·ε0 ist die Kapazität, die das
+    Loch gegenüber der Platte OHNE seine Fläche beiträgt (T in m). Eine
+    Durchgangsbohrung trägt ohne Streufeld nichts, eine Sackbohrung das
+    Plattenfeld π·a²/(g + d), eine Senkung mit Kern das ihres Rings.
+
+    Das Streufeld hängt nur von a/g, d/a und kern/a ab. T/(2πa) ist über
+    x = ln(a/g) glatt (für enge Spalte wird es die Gerade 2x/π + const:
+    der Schlitz von Carter) und liegt als Tschebyschow-Reihe vor, je
+    Formverhältnis einmal gerechnet; außerhalb setzt sie sich linear
+    fort. Tiefer als drei Lochradien ist die Bohrung feldfrei.
+    """
+    _X = (np.log(0.05), np.log(60.0))
+    _GRAD = 22
+    _TIEF = 3.0
+    _speicher = {}
+
+    def __init__(self, a, d=None, kern=0.0, streufeld=True):
+        self.a, self.d, self.kern = float(a), d, float(kern)
+        self.tief = d is None or d >= self._TIEF * a
+        self.reihe = None
+        if streufeld:
+            schluessel = ((self._TIEF, 0.0) if self.tief
+                          else (round(d / a, 12), round(kern / a, 12)))
+            if schluessel not in self._speicher:
+                self._speicher[schluessel] = self._reihe_bauen(*schluessel)
+            self.reihe = self._speicher[schluessel]
+
+    @classmethod
+    def _reihe_bauen(cls, d, kern):
+        """Tschebyschow-Reihen von T/(2πa) und zwei Ableitungen nach x
+        (mit a = 1)."""
+        lo, hi = cls._X
+        t = np.cos(np.pi * (np.arange(cls._GRAD + 1) + 0.5)
+                   / (cls._GRAD + 1))
+        tief = d >= cls._TIEF
+        y = np.empty(t.size)
+        for i, x in enumerate(0.5 * (lo + hi) + 0.5 * (hi - lo) * t):
+            g = np.exp(-x)
+            # Kantensingularität r^(2/3): Fehler der Energie ~ N^(−4/3)
+            (z1, _), (z2, kap) = (_lochfeld_loesen(g, d, N, kern)
+                                  for N in (10, 20))
+            f = 2.0 ** (4.0 / 3.0)
+            z = (f * z2 - z1) / (f - 1.0)
+            if tief:
+                z += np.pi / (g + d)        # ganze Kapazität, s. T
+            elif kern > 0.0:
+                # Kern im Boden: er nimmt dem Boden das Feld über seiner
+                # Fläche und trägt dafür selbst wie eine tiefe Bohrung am
+                # Spalt g + d; beides mit dem Quadrat des örtlichen
+                # Bodenfelds (Störung erster Ordnung)
+                q = np.log(kern / (g + d))
+                tk = 2.0 * np.pi * kern * cls._auswerten(
+                    _Lochfeld(1.0).reihe, q)[0]
+                z += (kap**2 * (tk - np.pi * kern**2 / (g + d))
+                      + np.pi * kern**2 / (g + d))
+            y[i] = z / (2.0 * np.pi)
+        c = np.polynomial.chebyshev.chebfit(t, y, cls._GRAD)
+        s = 2.0 / (hi - lo)
+        return (c, s * np.polynomial.chebyshev.chebder(c),
+                s**2 * np.polynomial.chebyshev.chebder(c, 2))
+
+    @classmethod
+    def _auswerten(cls, reihe, x):
+        lo, hi = cls._X
+        x = np.asarray(x, dtype=float)
+        xi = np.clip(x, lo, hi)
+        t = (2.0 * xi - lo - hi) / (hi - lo)
+        z, z1, z2 = (np.polynomial.chebyshev.chebval(t, c) for c in reihe)
+        return z + z1 * (x - xi), z1, np.where(x == xi, z2, 0.0)
+
+    def werte(self, g):
+        g = np.asarray(g, dtype=float)
+        T, F, K = np.zeros_like(g), np.zeros_like(g), np.zeros_like(g)
+        if self.d is not None and (self.reihe is None or not self.tief):
+            # Plattenfeld bis zum Boden (Ring um den Kern)
+            A, H = np.pi * (self.a**2 - self.kern**2), g + self.d
+            T, F, K = A / H, A / H**2, A / H**3
+        if self.reihe is not None:
+            z, z1, z2 = self._auswerten(self.reihe, np.log(self.a / g))
+            u = 2.0 * np.pi * self.a
+            T = T + u * z
+            F = F + u * z1 / g
+            K = K + 0.5 * u * (z2 + z1) / g**2
+        return T, F, K
+
+
 class ParameterFehler(ValueError):
     """Ungültige Kapselparameter (beim Bau oder in einer Rechnung).
 
@@ -1640,7 +1804,9 @@ class MicrophoneCapsule:
     # Unbekannter kommen die Arbeitsfelder von SuperLU hinzu: 20 dichte
     # Spalten (die Blockbreite) und 46 ganze Zahlen (Gegenprobe 81:
     # neben den kleineren Faktoren fallen sie ins Gewicht). Fest: die
-    # SciPy-Module der Zerlegung. Der Aufbau der Matrix (Teillisten,
+    # SciPy-Module der Zerlegung (seit Gegenprobe 83 nur noch 4 statt
+    # 14 MB: die Lochfelder rechnen schon beim Bau der Kapsel, rund 10 MB
+    # Arbeitsspeicher sind dann bereits belegt). Der Aufbau der Matrix (Teillisten,
     # Triplets, CSC-Umwandlung) ist vor der Zerlegung wieder freigegeben
     # und kostet bis _SPEICHER_AUFBAU je Triplet (gemessen 43–67 B).
     _SPEICHER_S = 20.0
@@ -1648,7 +1814,7 @@ class MicrophoneCapsule:
     _SPEICHER_LU = 18.3
     _SPEICHER_UNB = 20 * 16.0 + 46 * 4.0
     _SPEICHER_AUFBAU = 70.0
-    _SPEICHER_FEST = 14e6
+    _SPEICHER_FEST = 4e6
     # Vor der ersten Zerlegung ist nnz(L+U) nicht bekannt (SciPy bietet
     # keine rein symbolische Zerlegung). Geschätzt nach dem Füllgesetz
     # zweidimensionaler Gitter, nnz(L+U) = k·√(T·N)·log₂N (T Triplets,
@@ -1743,6 +1909,12 @@ class MicrophoneCapsule:
     # widerstand); darüber, etwa bei vielen teilerfremden Kreisen wie der
     # Debenham-Platte, werden sie an einer gemeinsamen Randzelle getrennt.
     _RING_MAKRO = True
+    # STREUFELD AN DEN LOCHKANTEN (Gegenprobe 83): das elektrische Feld
+    # greift vom Lochrand in die Öffnung hinein, die Mündung trägt also zu
+    # Kapazität, Kraft und Erweichung bei (s. _Lochfeld). False = nur das
+    # Plattenfeld (bis Gegenprobe 82), für Vergleiche mit Formeln und
+    # Modellen, die es nicht enthalten.
+    _STREUFELD = True
     _RING_MARGIN = 3.0
     _MAKRO_KNOTEN = 30000
     # Gründe, aus denen das 2D-Feld Lochkreise ohne Makroelement rechnet
@@ -2528,6 +2700,16 @@ class MicrophoneCapsule:
         self._es_phi = self._form(u_es) / self._phi_max
         self._es_c_solid = 1.0 - tot * scale
         self._es_c_blind = p_bh * scale
+        # Lochmündungen als (Feld je Loch, Lochdichte [1/m²] über u): das
+        # Plattenfeld bis zum Lochgrund UND das Streufeld an der Lochkante
+        # (Gegenprobe 83). Die Fläche der Öffnung fehlt in c_solid.
+        arten = [(self.n_th, dth_es, dict(a=self.r_bh, d=self.d_bh,
+                                          kern=self.r_th) if self.stepped
+                  else dict(a=self.r_th)),
+                 (self.n_bh, dbh_es, dict(a=self.r_bh, d=self.d_bh))]
+        self._es_loecher = [
+            (_Lochfeld(streufeld=self._STREUFELD, **mass), n * dichte * scale)
+            for n, dichte, mass in arten if n > 0]
         # FREISTICH (Clearance-Ring, Mittenaussparung): dort liegt die
         # Elektrode um die Freistichtiefe t tiefer, das Feld sieht den
         # Spalt h + t (über Blindlöchern h + t + d). Bis Gegenprobe 70
@@ -2539,17 +2721,19 @@ class MicrophoneCapsule:
         # ELEKTROSTATIK: ELEKTRODENGEOMETRIE, ARBEITSPUNKT UND PULL-IN
         #
         # Die Backplate wirkt NICHT mit ihrer vollen Fläche als Elektrode:
-        #   * Durchgangslöcher tragen gar kein Feld,
-        #   * über Blindlöchern beträgt der Feldweg h + Tiefe >> h — ihr
-        #     Beitrag zu Kraft und Kapazität ist um (h/(h+d))^2..3 kleiner
-        #     (genau so gehen sie unten in die Integrale ein).
+        #   * in Bohrungen beträgt der Feldweg h + Tiefe >> h (Durchgangs-
+        #     löcher: kein Boden), ihre Fläche trägt fast nichts,
+        #   * aber an der Lochkante greift das Feld in die Öffnung hinein:
+        #     je Loch rund ein bis zwei Spaltweiten Breite entlang des
+        #     Umfangs (Streufeld, Gegenprobe 83, s. _Lochfeld).
         # Zusätzlich ist die elektrostatische Last VERTEILT und die Membran
         # am Rand eingespannt. Seit Gegenprobe 49 wird der statische
         # Arbeitspunkt als EXAKTE Randwertaufgabe gelöst (s. _static_setup):
         # konstante Spannung (der Bias-Widerstand hält U0 statisch fest;
         # das Luftpolster entweicht statisch durch die Löcher und trägt
         # NICHT),
-        #     T·∇²w = −(eps0 U0²/2)·[c_s/(h−w)² + c_b/(h+d−w)²].
+        #     T·∇²w = (eps0 U0²/2)·∂C'/∂h,
+        #     C'(h−w) = c_s/(h−w) + Σ Löcher n'·T(h−w)   [Kapazität/ε0].
         # PULL-IN ist der Faltpunkt dieses Lösungsasts. Die Feder-Erweichung
         # kommt aus dem linearisierten Operator am Arbeitspunkt; Kraft-
         # modulation und Ruhekapazität (Wandlerkoeffizient, C0) werden
@@ -2595,8 +2779,7 @@ class MicrophoneCapsule:
             # erweichen; Pull-in = Eigenwertkriterium am Ruhespalt
             lam_pi = self._st_dual_pullin_lambda()
             w_st = np.zeros(st["u"].size)
-            soft = lam_b * 2.0 * (st["cs"] / st["h0"]**3
-                                  + st["cb"] / (st["h0"] + self.d_bh)**3)
+            soft = lam_b * 2.0 * self._es_feld(st["h0"], st)[2]
             stable = lam_b < lam_pi
         else:
             lam_pi = self._st_branch()[1]
@@ -3268,7 +3451,8 @@ class MicrophoneCapsule:
     # Randwertaufgabe, kein Ein-Freiheitsgrad-Problem:
     #
     #     T·(4/a²)·(u·w_u)_u = −p_es(u, w),        u = r²/a_mem²,
-    #     p_es = (ε0U²/2)·[c_s/(h−w)² + c_b/(h+d_bh−w)²]   (Elektrode),
+    #     p_es = (ε0U²/2)·[c_s/(h−w)² − Σ n'·T'(h−w)]   (Elektrode,
+    #     T: Lochmündungen samt Streufeld, Gegenprobe 83),
     #     w(u_w) = 0;  Kreis: u·w_u = 0 bei u = 0;  Ring: w(u_iw) = 0
     #     (wirksame Ränder der Folie, um die Randschicht √(D/T) versetzt,
     #     Gegenprobe 62; ohne Randschicht u_w = 1, u_iw = u_i).
@@ -3289,7 +3473,7 @@ class MicrophoneCapsule:
     # 1/C_A − 4k_neg/S²) und divergiert genau im Faltpunkt.
     #
     # 'dual' (Gegentakt): w0 = 0, beide Spalte erweichen; Pull-in ist der
-    # kleinste Eigenwert von −L·w = λ·2(c_s/h³ + c_b/(h+d)³)·w — für die
+    # kleinste Eigenwert von −L·w = λ·C''(h)·w — für die
     # volle, lochfreie Elektrode geschlossen Ā = j01²/4 = 1.4458.
     _N_STATIC = 400
 
@@ -3306,7 +3490,8 @@ class MicrophoneCapsule:
         vol[-1] *= 0.5
         on = u <= self._ub + 1e-12
         cs = np.where(on, np.interp(u, self._es_u, self._es_c_solid), 0.0)
-        cb = np.where(on, np.interp(u, self._es_u, self._es_c_blind), 0.0)
+        loecher = [(feld, np.where(on, np.interp(u, self._es_u, dichte), 0.0))
+                   for feld, dichte in self._es_loecher]
         # örtlicher Ruhespalt der Elektrode (Freistich, Gegenprobe 71)
         h0 = self.h_gap + self._freistich_tiefe(self.a_mem * np.sqrt(u))
         tension = (np.pi * self.a_mem**4 * self._ring_g
@@ -3319,9 +3504,21 @@ class MicrophoneCapsule:
         L[1, 1:] -= g
         # dynamische Modenform (die der Kette) auf demselben Gitter
         psi = self._form(u) / self._phi_max
-        self._st = dict(u=u, vol=vol, cs=cs, cb=cb, h0=h0, L=L,
+        self._st = dict(u=u, vol=vol, cs=cs, loecher=loecher, h0=h0, L=L,
                         tension=tension, ring=self.u_post > 0.0, psi=psi,
                         S=np.pi * self.a_mem**2)
+
+    def _es_feld(self, g, gitter=None):
+        """Kapazität je Fläche und ε0 über dem örtlichen Spalt g und ihre
+        Ableitungen: (C', −∂C'/∂g, ½·∂²C'/∂g²), auf ``_es_u`` oder dem
+        Gitter der Statik. Sie sind die einzige Quelle für Ruhekapazität,
+        Kraft, Wandlung und Federerweichung."""
+        c_s = self._es_c_solid if gitter is None else gitter["cs"]
+        loecher = self._es_loecher if gitter is None else gitter["loecher"]
+        k = [c_s / g, c_s / g**2, c_s / g**3]
+        for feld, dichte in loecher:
+            k = [a + dichte * b for a, b in zip(k, feld.werte(g))]
+        return k
 
     def _st_system(self, w, lam, sides=1.0):
         """Residuum F und Jacobi-Band J von L·w + λ·p̂(w)·vol = 0 samt
@@ -3329,10 +3526,9 @@ class MicrophoneCapsule:
         λ·∂p̂/∂w (sides = 2: Gegentakt bei w = 0)."""
         st = self._st
         L, vol = st["L"], st["vol"]
-        g1 = st["h0"] - w
-        g2 = st["h0"] + self.d_bh - w
-        f = 0.5 * (st["cs"] / g1**2 + st["cb"] / g2**2)
-        fp = sides * (st["cs"] / g1**3 + st["cb"] / g2**3)
+        _, k2, k3 = self._es_feld(st["h0"] - w, st)
+        f = 0.5 * k2
+        fp = sides * k3
         Lw = L[1] * w
         Lw[:-1] += L[0, 1:] * w[1:]
         Lw[1:] += L[2, :-1] * w[:-1]
@@ -3472,12 +3668,11 @@ class MicrophoneCapsule:
         return float(np.dot(st["vol"], dw)) * st["S"]
 
     def _st_dual_pullin_lambda(self):
-        """Gegentakt: kleinstes λ mit −L·w = λ·2(c_s/h³ + c_b/(h+d)³)·w
+        """Gegentakt: kleinstes λ mit −L·w = λ·C''(h)·w
         (Potenziteration auf (−L)⁻¹·K̂, K̂ ≥ 0)."""
         st = self._st
         _, J, _, _ = self._st_system(np.zeros(st["u"].size), 0.0)
-        Khat = 2.0 * (st["cs"] / st["h0"]**3
-                      + st["cb"] / (st["h0"] + self.d_bh)**3) * st["vol"]
+        Khat = 2.0 * self._es_feld(st["h0"], st)[2] * st["vol"]
         Khat[-1] = 0.0
         if st["ring"]:
             Khat[0] = 0.0
@@ -3505,32 +3700,31 @@ class MicrophoneCapsule:
 
         In Modenkoordinate u = r²/a_mem² (dS = S_mem·du, Elektrode bis
         u <= ub) mit lokalem Spalt g = h + t(u) − w(u) (t: Freistich,
-        Gegenprobe 71):
-            I_F = Int psi/g²  dS   (Kraft-/Kapazitätsmodulation)
-            I_k = Int psi²/g³ dS   (negative Steifigkeit, Ein-Moden-Bild)
-            I_C = Int 1/g     dS   (Ruhekapazität)
+        Gegenprobe 71) und der Kapazität je Fläche ε0·C'(g):
+            I_F = Int −∂C'/∂g·psi dS     (Kraft-/Kapazitätsmodulation)
+            I_k = Int ½∂²C'/∂g²·psi² dS  (negative Steifigkeit, Ein-Moden-
+                                          Bild)
+            I_C = Int C' dS              (Ruhekapazität)
+        Ohne Löcher sind das ψ/g², ψ²/g³ und 1/g.
         psi ist die dynamische Modenform der Kette (statische Form, max 1).
         ``profile`` ist die statische Auslenkung auf ``_es_u`` (seit
         Gegenprobe 49 die EXAKTE Lösung, s. _static_setup); ohne Profil
         gilt das Ein-Moden-Bild w = w0·psi. Die Porosität geht als
         RADIALES Profil ein (gleiche Lochdichten wie im Feldmodell):
-        solide Elektrodenfläche wiegt mit c_solid(u), über Blindlöchern
-        gilt der vergrößerte Feldweg g + Tiefe (Durchgangslöcher tragen
-        nichts). Negative Auslenkung beschreibt die von der Platte weg
+        solide Elektrodenfläche wiegt mit c_solid(u), die Lochmündungen
+        tragen ihr eigenes Feld samt Streufeld (_Lochfeld, Gegenprobe
+        83). Negative Auslenkung beschreibt die von der Platte weg
         gebogene Membran (vordere Backplate der Dual-Architektur).
         """
         u = self._es_u
         v = self._es_phi                          # Modenprofil psi (max 1)
         w = w0 * v if profile is None else np.asarray(profile, float)
         h0 = self.h_gap + self._es_t              # Ruhespalt (Freistich)
-        g_s = h0 - w                              # Spalt, solide Elektrode
-        g_b = h0 + self.d_bh - w                  # Feldweg über Blindloch
-        c_s = self._es_c_solid
-        c_b = self._es_c_blind
+        k1, k2, k3 = self._es_feld(h0 - w)
         S = self.S_mem
-        I_F = S * np.trapezoid(c_s * v / g_s**2 + c_b * v / g_b**2, u)
-        I_k = S * np.trapezoid(c_s * v**2 / g_s**3 + c_b * v**2 / g_b**3, u)
-        I_C = S * np.trapezoid(c_s / g_s + c_b / g_b, u)
+        I_F = S * np.trapezoid(k2 * v, u)
+        I_k = S * np.trapezoid(k3 * v**2, u)
+        I_C = S * np.trapezoid(k1, u)
         return I_F, I_k, I_C
 
     def _output_weight_3d(self, r):
@@ -3542,7 +3736,7 @@ class MicrophoneCapsule:
         (s. _derive_parameters). Der 3D-Löser hat stattdessen das volle
         Auslenkungsfeld w(r, φ), und für jede Form gilt physikalisch
 
-            e = Σ_Seiten (U0/I_C) · ∫_El w·(c_s/g_s² + c_b/g_b²) dS
+            e = Σ_Seiten (U0/I_C) · ∫_El w·(−∂C'/∂g) dS
 
         (dasselbe Spaltprofil, dieselbe Porosität wie Θ und C0). Ausgegeben
         wird die Volumenverschiebung V_eq = e/Θ = ∫ W(r)·w dS, die mit Θ
@@ -3562,8 +3756,7 @@ class MicrophoneCapsule:
             prof = sign * self._es_w
             I_F, _, I_C = self._electrode_integrals(profile=prof)
             h0 = self.h_gap + self._es_t
-            dens = (self._es_c_solid / (h0 - prof) ** 2
-                    + self._es_c_blind / (h0 + self.d_bh - prof) ** 2)
+            dens = self._es_feld(h0 - prof)[1]
             num += np.where(inside, np.interp(u, self._es_u, dens), 0.0) / I_C
             den += (1.0 / self._phi_m1) * I_F / (self.S_mem * I_C)
         return num / den

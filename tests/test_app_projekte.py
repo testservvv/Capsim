@@ -17,6 +17,14 @@ _BEISPIELE = sorted(glob.glob(os.path.join(_WURZEL, "examples", "*.json")))
 _NPTS = 100     # Frequenzpunkte im App-Lauf (Simulationseinstellung)
 
 
+@pytest.fixture(autouse=True)
+def _leerer_prozessspeicher(monkeypatch):
+    """Jede Probe beginnt ohne gemerkte 3D-Lösungen aus einer anderen
+    (derselbe Prozess, je nach Verteilung der Proben)."""
+    import voreinstellung
+    monkeypatch.setattr(voreinstellung, "_PROZESS_3D", {})
+
+
 @pytest.fixture(scope="module")
 def app():
     """app.py als Modul. Es ist ein Streamlit-Skript: der Import führt es

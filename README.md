@@ -11,7 +11,7 @@ Kondensatormikrofonkapsel mit Streamlit-Oberfläche.
 | `app.py` | Streamlit-GUI: Parameter-Seitenleiste, Bode-Plot, Polardiagramm, Projekt speichern/laden (JSON), CSV-Export |
 | `translations.py` | Übersetzungstabelle der GUI (Englisch/Deutsch) |
 | `voreinstellung.py`, `assets/voreinstellung.json` | Gespeicherte Ergebnisse und Kennwerte der App-Voreinstellung (feines 3D, auf 4 Kernen ~4 min Rechenzeit) mit Fingerabdruck; `python voreinstellung.py` erzeugt sie neu (Gegenprobe 63 f) |
-| `tests/` | Die Gegenproben (pytest), thematisch gruppiert; `basis.py` hält die gemeinsamen Referenzkapseln und Messdaten, `conftest.py` die Fixtures, `stand.py` und `basis_werte.json` die Stand-Werte und Sperrklinken, `stokes_zelle.py` und `stokes_eben.py` die Referenzlöser der Spalt-Mündung (Gegenprobe 67), `potential3d.py` den 3D-Gegenlöser für den Front-Rück-Weg nicht achsensymmetrischer Montagen (Offene Punkte 9), `querweg_fd.py` den Differenzenlöser für den Querweg im Zwischenspalt (Gegenprobe 76) |
+| `tests/` | Die Gegenproben (pytest), thematisch gruppiert; `basis.py` hält die gemeinsamen Referenzkapseln und Messdaten, `conftest.py` die Fixtures, `stand.py` und `basis_werte.json` die Stand-Werte und Sperrklinken, `stokes_zelle.py` und `stokes_eben.py` die Referenzlöser der Spalt-Mündung (Gegenprobe 67), `potential3d.py` den 3D-Gegenlöser für den Front-Rück-Weg nicht achsensymmetrischer Montagen (Offene Punkte 9), `querweg_fd.py` den Differenzenlöser für den Querweg im Zwischenspalt (Gegenprobe 76), `laplace_loch.py` den Gegenlöser für das Streufeld der Lochkanten (Gegenprobe 83) |
 | `.github/workflows/gegenproben.yml` | Testlauf bei jedem Push: alle Gegenproben mit den neuesten Versionen, die App-Proben mit den Mindestversionen aus `requirements.txt` |
 
 ## Sprache / Language
@@ -567,15 +567,18 @@ Schreiben.
    außerdem der Betragsrest der Rückkette bei angepasster Laufzeit
    (3D |D_r| = 1,19 gegen ≲ 1,10 für die reale Null).
    - **Ruhekapazität und Membranspalt:** mit 50 µm Membranspalt liefert
-     das Modell 69,7 pF bei 60 V (U/U_PI = 0,81; die statische
-     Durchbiegung bringt +11 %) und 62,6 pF bei 0 V. Die Elektrode
+     das Modell 76,8 pF bei 60 V (U/U_PI = 0,82; die statische
+     Durchbiegung bringt +11 %) und 69,0 pF bei 0 V, davon 6,4 pF aus dem
+     Streufeld an den Lochkanten (Gegenprobe 83). Die Elektrode
      (Ø 25,5 mm, 367 mm² solide nach Abzug der 108 Senkungen) ist dabei
      aus dem Foto belegt. Genannt werden 50 pF je Seite (Neumann-
      Schaltplan) und ≤ 53 pF an alten K67 (Forenmessungen, meist bei
      0 V; spätere K87 65–75 pF). Streukapazität käme im gemessenen Wert
      noch dazu. Das passt erst zu einem wirksamen Membranspalt von
-     60–65 µm (0 V: 52,3/48,4 pF; Resonanz jeweils für denselben
-     Pull-in-Abstand, 1297/1150 Hz).
+     67–71 µm (0 V: 53/50 pF; ohne Streufeld gerechnet waren es
+     59–63 µm). Die folgenden Zahlen zum Membranspalt stammen von vor
+     Gegenprobe 83; Laufzeiten und Richtwirkung verschiebt sie kaum, C0
+     und Empfindlichkeit schon.
    - **Membranspalt als Hebel der Null (3D fein, freier Kopf):** in 3D
      verkürzt er die interne Laufzeit kaum (40 µm Zwischenspalt:
      50/60/65/70 µm → 42,4/41,2/40,9/40,6 mm; 2D rechnet dagegen
@@ -803,10 +806,12 @@ die Membranen und definieren die ehrliche externe Distanz
 `d_ext = axial + 2·Ringdicke` (s. u.). Gerechnet wird mit dem
 **2D-Feldmodell** (`squeeze_2d = true`) und dem vermessenen
 Kapselkopf-Durchmesser als Beugungskörper. Ergebnis mit den nominellen
-inneren Maßen: Ruhekapazität C₀ = 50,0 pF (trifft den nachgemessenen
-Wert), Niere **−4,7/−10,2/−14,3 dB @ 90/135/180° (1 kHz)**, Minimum bei
+inneren Maßen: Ruhekapazität C₀ = 51,9 pF bei 0 V (nachgemessen ~50 pF)
+und 57,1 pF bei 60 V (bis Gegenprobe 83, ohne das Streufeld an den
+Lochkanten, 45,5 und 50,0 pF; Spalt und Resonanz waren damals auf 50 pF
+bei 60 V abgestimmt und sind unverändert), Niere **−4,7/−10,2/−14,3 dB @ 90/135/180° (1 kHz)**, Minimum bei
 180° von 125 Hz bis 4 kHz, glatter Präsenzpeak +6,1 dB @ 13,3 kHz (gegen
-1 kHz, roh), Empfindlichkeit 17,4 mV/Pa. Die interne Laufzeit ist
+1 kHz, roh), Empfindlichkeit 16,3 mV/Pa. Die interne Laufzeit ist
 1,46-mal zu lang (26,7 gegen 18,3 mm; der 3D-Löser 25,8 mm, 180°
 −14,8 dB). Bis Gegenprobe 69 waren es −5,9/−15,0/−26,4 dB — praktisch
 die publizierten U87-Werte (−6/−17/−26 dB) — und 19,9 mV/Pa; seither
@@ -831,8 +836,8 @@ bis auf **ein einziges Maß**: den Spacer zwischen den Elektrodenhälften
 plausibel 40–65 µm). 58 µm ist der weiteste Spacer, mit dem die Null von
 100 Hz bis 4 kHz auf 180° sitzt (Laufzeitverhältnis 1,07 bei 1 kHz; mit
 59 µm rutscht sie bei 500 Hz auf 175°): 180° −13,3/−21,5/−32,1/−25,4/
-−17,4/−12,0 dB @ 100/250/500/1k/2k/4k Hz, 90° = −5,9 dB, C₀ = 50,0 pF,
-20,0 mV/Pa. Bis Gegenprobe 76 standen hier 45 µm — abgestimmt mit der
+−17,4/−12,0 dB @ 100/250/500/1k/2k/4k Hz, 90° = −5,9 dB, C₀ = 57,1 pF
+(0 V 51,9), 18,7 mV/Pa. Bis Gegenprobe 76 standen hier 45 µm — abgestimmt mit der
 Škvor-Zelle, die den Querweg im Zwischenspalt 26 % zu kurz rechnete; mit
 dem Querweg aus den Kernlagen gäben 45 µm nur noch −10 dB. Die Niere
 entsteht auch hier vollständig aus den akustischen Parametern (s.
@@ -869,7 +874,8 @@ Gegenprobe 76 −15,1/−19,3/−21,8/−21,1 dB), real (U87 Ai)
 −11/−12/−19/−23 dB; 1 kHz 90/135°: 3D −5,6/−13,7 dB, real
 −6,7/−15,5 dB; 2 kHz Minimum −15,5 dB bei 149° (real −24 dB bei 142°).
 Bei 1 kHz fehlen in 3D noch ~5,5 dB Tiefe (s. „Offene Punkte“ 9). Auf
-Achse (3D, fein): 20,7 mV/Pa bei 1 kHz (40 µm: 18,4, noch mit 25,4 mm gerechnet), bei 9 kHz +5,7 dB
+Achse (3D, fein): 19,7 mV/Pa bei 1 kHz (bis Gegenprobe 83 20,7; 40 µm: 18,4, noch mit
+25,4 mm und ohne Streufeld gerechnet), bei 9 kHz +5,7 dB
 gegen 1 kHz (mit den 13 Kreisen +4,9 dB). Mit eingeschaltetem feinem
 3D-Modell ist dieser Parametersatz die **Voreinstellung beim
 App-Start**.
@@ -3759,7 +3765,7 @@ länger, die Ergebnisse sind dieselben (10⁻⁹ relativ und besser).
 (Zeiten nebeneinander auf einem belasteten Rechner gemessen; das
 Verhältnis zählt.) Dazu gibt der Löser freigegebenen Speicher vor der
 Zerlegung an das System zurück. Die Bilanz aus Gegenprobe 80 hat dafür
-neue Konstanten (14 MB fest, Füllkonstante k = 0,85…2,12 statt 1,2…3,0).
+neue Konstanten (14 MB fest, seit Gegenprobe 83 4 MB, Füllkonstante k = 0,85…2,12 statt 1,2…3,0).
 
 **Wirkung auf die Ergebnisse.** Nicht mehr bitgleich: an der
 Voreinstellung über alle 406 Frequenzen höchstens 6·10⁻⁶ relativ
@@ -3839,6 +3845,76 @@ voll gerechnet).
 Gegenprobe 78 prüft ihre Rückfrage jetzt mit ausgeschalteter
 Interpolation (mit ihr ist die Rechnung dafür zu kurz) und zusätzlich den
 Hinweis mit der Spanne. Keine Schwelle wurde gelockert.
+
+### Streufeld an den Lochkanten (Gegenprobe 83)
+
+**Was fehlte.** Die Elektrostatik zählte nur Plattenfelder: Die solide
+Fläche trug 1/h, eine Durchgangsbohrung nichts, eine Sackbohrung das
+schwache Feld bis zum Boden. Das elektrische Feld greift aber vom
+Lochrand in die Öffnung hinein. Je Loch kommt ein Streifen entlang des
+Umfangs dazu, bei der K67 rund 1,6 Spaltweiten breit. Bei 108 Senkungen
+sind das 10 % der Kapazität.
+
+**Rechnung (`_Lochfeld`).** Gelöst wird die Laplace-Gleichung einer
+Mündung gegenüber der Membran, mit zwei Modenreihen, die am Lochradius
+gekoppelt sind. Senkungen, Sackbohrungen und der Kern im Senkungsboden
+sind enthalten. Das Ergebnis T(g) ist die Kapazität je Loch über dem
+örtlichen Spalt. Es hängt nur von den Verhältnissen Radius, Tiefe und
+Kern zu Spalt ab und enthält keinen angepassten Wert. Alles andere folgt
+aus derselben Energie: Kraft und Wandlung aus −T′, Federerweichung und
+Pull-in aus T″. 1D, 2D und 3D teilen sie. Der Schalter
+`_STREUFELD = False` stellt den Stand davor nach.
+
+| Kapsel | C0 bei 0 V | bei Bias | Pull-in | 1 kHz |
+|---|---|---|---|---|
+| Voreinstellung (K67) | 62,6 → 69,0 pF | 69,7 → 76,8 pF | 74,2 → 73,2 V | −0,4 dB |
+| `u87_k67_projekt`, `cardiodtest` | 45,5 → 51,9 pF | 50,0 → 57,1 pF | 73,9 → 72,5 V | −0,6 dB |
+| `opti` | 28,6 → 34,6 pF | 31,7 → 38,5 pF | 67,5 → 65,5 V | −0,7 dB |
+| Debenham | 81,8 → 84,7 pF | 95,7 → 99,1 pF | 54,1 → 53,8 V | −0,2 dB |
+| K103-Demo | 65,6 → 67,9 pF | 72,1 → 74,5 pF | 56,8 → 56,6 V | −0,2 dB |
+| beide B&K 4134 | +2 % | +2 % | −0,3 % | −0,1 dB |
+
+Die Leerlaufspannung sinkt, weil C0 stärker wächst als dC/dw: Das
+Streufeld hängt nur logarithmisch vom Spalt ab. Form des Frequenzgangs
+und Richtwirkung bleiben auf rund 0,1 dB gleich (Ausnahme K103-Demo:
+180° im Tiefton 0,3 dB). Die Voreinstellung ist neu erzeugt:
+Empfindlichkeit in 3D 20,70 → 19,72 mV/Pa, interne Laufzeit 35,61 mm wie
+vorher.
+
+**Für die K67 heißt das:** Aus derselben gemessenen Kapazität folgt ein
+größerer Membranspalt, aus 53 pF bei 0 V 67 statt 59 µm.
+
+**Geprüft (Gegenprobe 83):**
+- a) Ein eigenständiger Löser (`tests/laplace_loch.py`, finite Volumen)
+  trifft Carters exakte Schlitzformel auf 0,34 %; das Modell trifft ihn
+  an sechs Lochformen auf 0,36 %.
+- b) −T′ und T″/2 sind die Ableitungen von T; Tiefe null ist volle
+  Platte; Kern null ändert nichts.
+- c) Ohne Bohrungen bitgleich; C0 der K67 bei 0 V ist die Summe aus
+  Platte und 120 einzeln gerechneten Mündungen (0,04 %); dC/dw gleich
+  dem Wandlungsintegral.
+- **Gegenprobe 11** verlangte für das K67-Projekt 47–54 pF bei 60 V. Mit
+  Zustimmung vergleicht sie jetzt bei 0 V (51,9 pF), weil Kapseln meist
+  ohne Vorspannung gemessen werden; die Grenzen sind unverändert. Ob der
+  50-pF-Wert bei 0 V gemessen ist, ist nicht belegt.
+
+- **Speicherbilanz (Gegenprobe 80):** Die Lochfelder rechnen beim Bau der
+  Kapsel, rund 10 MB fallen damit dort statt beim Lösen an; die
+  Gesamtspitze ist gleich (`opti` grob 289 statt 288 MB). Der feste Posten
+  der Bilanz ist deshalb 4 statt 14 MB, die Schranken der Probe sind
+  unverändert.
+
+**Grenzen.**
+- Der AUSSENRAND der Elektrode hat ebenfalls ein Streufeld, grob 1–2 %
+  der Kapazität. Es hängt davon ab, was neben der Platte sitzt (Isolier-
+  oder Klemmring), und fehlt weiter, wie die Kanten von Freistichen und
+  die Streukapazität von Gehäuse und Zuleitung.
+- Jedes Loch wird für sich gerechnet. Das gilt, solange der Steg zum
+  Nachbarloch breiter als etwa zwei Spaltweiten ist (K67: 14).
+- Eine Durchgangsbohrung gilt als tief. Ist die Platte dünner als der
+  Lochradius, ist ihr Beitrag nur genähert.
+- Ältere Zahlen für C0, Pull-in und Empfindlichkeit in anderen
+  Abschnitten sind Schnappschüsse von vor dieser Änderung.
 
 ## Verlustmechanismen (vollständig erfasst)
 

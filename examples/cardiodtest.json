@@ -28,8 +28,8 @@
     "  180 Grad: -13.3 dB @100 Hz, -21.5 @250, -32.1 @500, -25.4 @1k,",
     "  -17.4 @2k, -12.0 @4k; 90 Grad = -5.9 dB @1 kHz (Lehrbuch-Niere).",
     "  Frequenzgang flach (50 Hz +0.1 dB), Praesenz +4.9 dB @ 13.3 kHz",
-    "  (roh; Korb/Elektronik glaetten), Empfindlichkeit 20.0 mV/Pa,",
-    "  C0 = 50.0 pF (trifft den nachgemessenen Wert).",
+    "  (roh; Korb/Elektronik glaetten), Empfindlichkeit 18.7 mV/Pa,",
+    "  C0 = 57.1 pF, bei 0 V 51.9 pF (mit Streufeld, Gegenprobe 83).",
     "  f_res-robust: auch mit 2000-Hz-Membran bleibt die Null bei",
     "  180 Grad (-31.9 dB @1 kHz)."
   ],
