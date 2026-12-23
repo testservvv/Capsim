@@ -1618,22 +1618,21 @@ def compute_results(cache_key, capsule, progress=None):
         _tick(1, tr("prog_di", f=fd))
     sens_1k = float(abs(capsule.transfer_function(np.array([1000.0]))[0]))
     delay = capsule.delay_diagnostics()
-    # Eigenrauschen (thermisch-akustisch, FDT/Nyquist) — nur 1D/2D; der
-    # 3D-Feldlöser hat keinen konzentrierten Membranzweig.
+    # Eigenrauschen (thermisch-akustisch, FDT/Nyquist); in 3D aus den
+    # Verlusten derselben Feldlösung (Gegenprobe 86)
     noise = None
-    if capsule.squeeze_model != "3d":
-        _tick(0, tr("prog_noise"))
-        try:
-            # DASSELBE Raster fuer Spektrum und Kennzahl: noise_spectrum
-            # ruft transfer_function, und im BEM-Modus steckt darin je
-            # Frequenz ein Randelementsystem. Ein zweites Raster hat den
-            # Lauf frueher verdoppelt — unsichtbar hinter dem 100 %-Balken.
-            f_n = f              # dasselbe Raster wie der Frequenzgang
-            spn = capsule.noise_spectrum(f_n)
-            noise = {"self": capsule.self_noise(spectrum=spn),
-                     "f": f_n, "asd": spn["asd_pa_shz"]}
-        except Exception:            # Rauschen darf nie die App stoppen
-            noise = None
+    _tick(0, tr("prog_noise"))
+    try:
+        # DASSELBE Raster fuer Spektrum und Kennzahl: noise_spectrum
+        # ruft transfer_function, und im BEM-Modus steckt darin je
+        # Frequenz ein Randelementsystem. Ein zweites Raster hat den
+        # Lauf frueher verdoppelt — unsichtbar hinter dem 100 %-Balken.
+        f_n = f              # dasselbe Raster wie der Frequenzgang
+        spn = capsule.noise_spectrum(f_n)
+        noise = {"self": capsule.self_noise(spectrum=spn),
+                 "f": f_n, "asd": spn["asd_pa_shz"]}
+    except Exception:            # Rauschen darf nie die App stoppen
+        noise = None
     _tick(1, tr("prog_noise"))
     result = {"fr": fr, "di": di, "aux": aux, "sens_1k": sens_1k,
               "delay": delay, "noise": noise, "bem": capsule.bem_bericht}
@@ -1957,6 +1956,11 @@ def rear_bode_figure(fr, aux):
                       title=dict(text=tr("fig_rear_title"),
                                  font=dict(color=INK, size=16)))
     return _base_layout(fig, 460)
+
+
+# Ab dieser Änderung des A-Pegels bei halbem Frequenzraster [dB] weist
+# die App auf ein zu grobes Raster hin (Gegenprobe 86)
+_RAUSCH_RASTER_DB = 0.3
 
 
 def noise_figure(noise):
@@ -2714,6 +2718,8 @@ def _hauptbereich():
                   help=tr("help_noise_dom",
                           f=sn["spl_a_front_db"], m=sn["spl_a_mem_db"],
                           r=sn["spl_a_rear_db"]))
+        if sn["raster_db"] > _RAUSCH_RASTER_DB:
+            st.warning(tr("warn_noise_grid", d=sn["raster_db"]))
 
     col_bode, col_polar = st.columns([11, 9], gap="medium")
     with col_bode:
@@ -2740,8 +2746,8 @@ def _hauptbereich():
     if noise is not None:
         st.plotly_chart(noise_figure(noise), width="stretch",
                         config={"displayModeBar": False})
-    elif capsule.squeeze_model == "3d":
-        st.info(tr("noise_no_3d"))
+    else:
+        st.info(tr("noise_none"))
 
     with st.expander(tr("exp_diag")):
         # gecachter Text: summary() enthält eine Netzwerkauswertung und

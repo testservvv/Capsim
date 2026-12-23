@@ -731,13 +731,13 @@ def test_gp25_eigenrauschen_fdt_nyquist_fit_frei():
         _mc25.T_KELVIN = _T0
     assert abs((sn2["spl_a_db"] - sn["spl_a_db"]) - 10.0 * np.log10(2.0)) \
         < 0.02, "T -> 2T muss den Rauschpegel um +3 dB anheben"
-    # d) Gatter 3D
+    # d) Gatter 3D: kein Membranzweig (das Rauschen dort: Gegenprobe 86)
     try:
         MicrophoneCapsule(
             architecture="dual_diaphragm", membrane_resonance_hz=1150.0,
             center_gap=50e-6, n_through_holes=12, through_hole_diameter=0.6e-3,
-            squeeze_model="3d").self_noise()
-        raise AssertionError("self_noise im 3D-Modus müsste scheitern")
+            squeeze_model="3d")._membrane_port_impedance(om_c)
+        raise AssertionError("in 3D gibt es keinen Membranzweig")
     except ValueError:
         pass
     print(f"Eigenrauschen: Nyquist == Brute-Force (Mini-Netz, "

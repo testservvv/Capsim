@@ -170,9 +170,9 @@ Rauschquelle (Zielkonflikt Richtwirkung ↔ Rauschen).
 
 Es ist das reine **Kapsel**rauschen (physikalische Untergrenze der
 Geometrie); der FET/Verstärker, der das Datenblatt-Eigenrauschen realer
-Mikrofone meist dominiert, ist bewusst nicht enthalten. Nur für die
-ABCD-Modelle 1D/2D — der 3D-Feldlöser hat keinen konzentrierten
-Membranzweig. Validiert (Gegenprobe 25): das Nyquist-Ergebnis trifft an
+Mikrofone meist dominiert, ist bewusst nicht enthalten. Im 3D-Modell,
+das keinen konzentrierten Membranzweig hat, kommt dieselbe Größe aus der
+Verlustbilanz des Felds (Gegenprobe 86). Validiert (Gegenprobe 25): das Nyquist-Ergebnis trifft an
 einem Mini-Netzwerk mit Shunt-Zweigen die Brute-Force-Superposition
 über jeden Einzelwiderstand auf Maschinengenauigkeit; T → 2T ergibt
 exakt +3 dB; die Pfad-Anteile summieren zu 1.
@@ -679,7 +679,7 @@ Schreiben.
   1D/2D 0,96, `gp79c.k67_laufzeit_1d_zu_2d`; B&K 4134 mit Lochkreis:
   Filmwiderstand 1D/2D 0,69).
 - **Gatter:** Randspalt nicht mit K103-Spacer/Rückplatte (mit Bohrungen
-  im 1D-Pfad seit Gegenprobe 79 möglich); Eigenrauschen nur in 1D/2D; die
+  im 1D-Pfad seit Gegenprobe 79 möglich); die
   Empfindlichkeit gilt im Leerlauf an der Kapsel, ohne Verstärker und
   Korb.
 
@@ -4022,6 +4022,53 @@ Membranfläche. Die exakten Reihen (Kugel, Sphäroid; Gegenproben 21, 26,
 Die Vergleiche mit Messungen rücken etwas näher: 4134 gegen NBS
 0,533 → 0,510 dB RMS, größte Abweichung 0,79 → 0,75 dB; Grinnip bei 90°
 3,50 → 3,47 dB RMS.
+
+### Eigenrauschen in 3D (Gegenprobe 86)
+
+1D und 2D rechnen das Eigenrauschen aus der Impedanz am Membranzweig.
+Den gibt es im 3D-Feld nicht. Dort gilt das Fluktuations-Dissipations-
+Theorem für die Ausgangsgröße selbst, V = ∫W·w dS (W: Ausgangsgewicht
+aus Gegenprobe 54):
+
+    S_VV = 4·k_B·T·D/ω²
+
+D ist die Verlustleistung im Feld (doppelter Zeitmittelwert) je
+Kraftquadrat, wenn eine Kraft mit der Verteilung W die Frontmembran
+treibt. Das kostet je Frequenz nur eine dritte rechte Seite, keine neue
+Zerlegung (`_verlustbilanz_3d`). D wird als Summe der örtlichen Verluste
+gebildet, nicht aus dem Imaginärteil der Nachgiebigkeit: Der verschwindet
+im Tiefton neben dem Realteil in der Rundung. Aus den Teilsummen folgen
+dieselben Pfade wie in 1D/2D (Front, Folie, Rückpfad).
+
+**Interpolation:** Die Verluste werden aus denselben gerechneten
+Frequenzen mit angepasst, mit eigener Grenze (1 %, das sind 0,04 dB) und
+an den Kontrollfrequenzen gemessenem Fehler. Die Voreinstellung braucht
+weiter 73 Frequenzen und 50 statt 49 s.
+
+| A-Pegel | 2D | 3D |
+|---|---|---|
+| Voreinstellung (K67) | 2,63 dB(A) | 2,56 dB(A) |
+| B&K 4134, COMSOL-Maße, Druckfeld | 18,68 dB(A) | 18,87 dB(A) |
+| Debenham | 8,97 dB(A) | 9,77 dB(A) |
+| K103-Demo | 19,79 dB(A) | 19,28 dB(A) |
+
+(4134 in 3D mit grobem Gitter, die übrigen mit dem ihres Projekts.)
+Vergleichswerte der 4134: COMSOL nennt für dieselbe Geometrie
+[18,7 dB(A)](https://doc.comsol.com/6.4/doc/com.comsol.help.models.aco.bk_4134_microphone/bk_4134_microphone.html),
+die Universität Aalborg für das Mikrofon
+[18 dB(A)](https://doc.es.aau.dk/labs/acooustics/equipment/bk4134/).
+
+**Geprüft (Gegenprobe 86):** a) jede thermische Quelle des Felds einzeln
+über das transponierte System zum Ausgang geführt und überlagert, an vier
+Bauformen auf 10⁻⁷ gleich; b) der Frontanteil ist das Rauschen von
+Strahlung und Gewebe, übertragen mit X_f; c) die 4134 gegen COMSOL;
+d) interpoliert gegen einzeln gerechnet, A-Pegel auf 0,0001 dB; e) in der
+App keine zusätzliche Feldlösung.
+
+**Raster:** In 3D gibt es keine Nachverfeinerung um schmale Spitzen, jede
+Frequenz wäre eine Feldlösung. Dafür meldet `raster_db`, wie sich der
+A-Pegel mit nur jeder zweiten Stützstelle ändert; über 0,3 dB weist die
+App darauf hin (alle Modelle).
 
 ## Verlustmechanismen (vollständig erfasst)
 

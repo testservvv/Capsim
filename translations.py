@@ -1992,13 +1992,21 @@ TR = {
         "en": "A-weighted total {v:.1f} dB(A)",
         "de": "A-bewerteter Gesamtpegel {v:.1f} dB(A)",
     },
-    "noise_no_3d": {
-        "en": "Self-noise is available in the 1D/2D models — the 3D field "
-              "solver has no lumped membrane branch for the "
-              "fluctuation-dissipation evaluation.",
-        "de": "Das Eigenrauschen steht im 1D-/2D-Modell zur Verfügung — "
-              "der 3D-Feldlöser hat keinen konzentrierten Membranzweig "
-              "für die Fluktuations-Dissipations-Auswertung.",
+    "noise_none": {
+        "en": "Self-noise could not be evaluated. It needs at least 50 "
+              "frequency points between 20 Hz and 20 kHz — increase the "
+              "number of frequency points.",
+        "de": "Das Eigenrauschen ließ sich nicht auswerten. Es braucht "
+              "mindestens 50 Frequenzpunkte zwischen 20 Hz und 20 kHz — "
+              "erhöhe die Zahl der Frequenzpunkte.",
+    },
+    "warn_noise_grid": {
+        "en": "Self-noise: the frequency grid is coarse. With only every "
+              "second point the A-weighted level changes by {d:.1f} dB. "
+              "Increase the number of frequency points for a reliable value.",
+        "de": "Eigenrauschen: Das Frequenzraster ist grob. Mit nur jedem "
+              "zweiten Punkt ändert sich der A-Pegel um {d:.1f} dB. Erhöhe "
+              "die Zahl der Frequenzpunkte für einen verlässlichen Wert.",
     },
 
     # ------------------------- Hauptbereich -----------------------------

@@ -1313,6 +1313,13 @@ def _eintrag_3d(vektor, muster):
     return aus
 
 
+def _verluste_3d(eintrag):
+    """Verluste (vorn, Folie, hinten) eines Speichereintrags für das
+    Eigenrauschen (Gegenprobe 86) oder None (Eintrag ohne sie)."""
+    v = eintrag.get("verlust")
+    return None if v is None else np.real(np.array(v))
+
+
 def _doppelte_3d(X):
     """Paare (Spalte, frühere gleiche Spalte) der Ausgabenmatrix X."""
     paare = []
@@ -1819,6 +1826,8 @@ class MicrophoneCapsule:
     # Nach _INTERPOL_MAX gerechneten Frequenzen ohne Erfolg — oder bei
     # einem Plan unter _INTERPOL_MIN Frequenzen — wird jede gerechnet.
     _INTERPOL_TOL = 1e-3
+    # Grenze für die Verluste des Eigenrauschens (0,04 dB, Gegenprobe 86)
+    _INTERPOL_TOL_VERLUST = 1e-2
     _INTERPOL_RUNDEN = 2
     _INTERPOL_START = 8
     _INTERPOL_MIN = 24
@@ -7786,9 +7795,9 @@ class MicrophoneCapsule:
         Er hängt an der Geometrie (_g3d): ein neu gebautes Gitter bringt
         einen leeren Speicher mit. Ändert sich der Zustand aus
         _solve_3d_state, wird er verworfen. Gespeichert sind je Frequenz
-        nur die Ausgaben für beide Gewichte ('output', 'volume') und die
-        Reziprozitäts-Diagnose, nicht die Feldvektoren (die wären bei 150
-        Frequenzen über 100 MB)."""
+        nur die Ausgaben für alle Gewichte, die Reziprozitäts-Diagnose
+        und die Verluste für das Eigenrauschen, nicht die Feldvektoren
+        (die wären bei 150 Frequenzen über 100 MB)."""
         if not self._REUSE_3D:
             return None
         zustand = self._solve_3d_state()
@@ -7899,7 +7908,7 @@ class MicrophoneCapsule:
                 loes.update(self.loesungen_3d())
             return all(float(om[i]) in loes for i in idx)
 
-        gemessen = []
+        gemessen, gemessen_v = [], []
 
         def _bericht(fehler=None, kontrollen=0, erreicht=False):
             da = sum(1 for o in om if float(o) in loes)
@@ -7936,8 +7945,20 @@ class MicrophoneCapsule:
             gut = (len(gemessen) >= self._INTERPOL_RUNDEN
                    and max(max(e, u) for e, u, _ in letzte)
                    < self._INTERPOL_TOL)
+            # Verluste für das Eigenrauschen (Gegenprobe 86): eigene
+            # Anpassung mit eigener Grenze, damit die der Übertragung
+            # und ihre Frequenzen bleiben, wie sie sind
+            R_v, schaetz_v = self._verluste_anpassen(z, idx, loes, om,
+                                                     X[:, spalten])
+            gut_v = R_v is None or (
+                len(gemessen_v) >= self._INTERPOL_RUNDEN
+                and max([schaetz_v.max()]
+                        + gemessen_v[-self._INTERPOL_RUNDEN:])
+                < self._INTERPOL_TOL_VERLUST)
             if gut and schaetz.max() < self._INTERPOL_TOL:
-                break
+                if gut_v:
+                    break
+                schaetz = schaetz_v
             wahl = []
             s_ = schaetz.copy()
             for _ in range(2):              # wo die Anpassung unsicher ist
@@ -7966,6 +7987,13 @@ class MicrophoneCapsule:
             fehler = float(np.max(np.abs(R[wahl] - wahr) / np.abs(wahr)))
             fehler = fehler if np.isfinite(fehler) else np.inf
             gemessen.append((fehler, unsicher, len(wahl)))
+            if R_v is not None:
+                wahr_v = np.array([_verluste_3d(loes[float(om[i])])
+                                   for i in wahl])
+                fehler_v = float(np.max(np.abs(R_v[wahl] - wahr_v)
+                                        / np.sum(wahr_v, axis=1)[:, None]))
+                gemessen_v.append(fehler_v if np.isfinite(fehler_v)
+                                  else np.inf)
             if fortschritt is not None:
                 fortschritt(len(idx) + len(wahl), max(fehler, unsicher))
         voll = np.zeros((n, X.shape[1]), dtype=complex)
@@ -7975,10 +8003,46 @@ class MicrophoneCapsule:
             voll[:, q] = voll[:, von]
         muster = loes[float(om[idx[0]])]
         self._g3d["_interpolation"] = (self._solve_3d_state(), {
-            float(om[i]): _eintrag_3d(voll[i], muster) for i in range(n)
-            if float(om[i]) not in loes})
+            float(om[i]): dict(
+                _eintrag_3d(voll[i], muster),
+                verlust=None if R_v is None else tuple(
+                    complex(v) for v in R_v[i]))
+            for i in range(n) if float(om[i]) not in loes})
         return _bericht(max(e for e, _, _ in letzte),
                         sum(k for _, _, k in letzte), True)
+
+    def _verluste_anpassen(self, z, idx, loes, om, X):
+        """Verluste (vorn, Folie, hinten) auf dem ganzen Plan aus den
+        gerechneten Stellen ``idx`` (Gegenprobe 86): (Werte (n, 3),
+        Fehlerschätzung je Stelle), (None, None) ohne gespeicherte
+        Verluste. Auch der Verlust ist auf der Frequenzachse eine glatte
+        Funktion von ω, mit denselben Resonanzen; deshalb gehen die
+        Übertragungen X mit in die Anpassung ein. Bezug des Fehlers ist
+        der Gesamtverlust: ein Pfad, der nichts beiträgt, braucht keine
+        eigene Genauigkeit."""
+        V = [_verluste_3d(loes[float(om[i])]) for i in idx]
+        if any(v is None for v in V):
+            return None, None
+        V = np.array(V)
+        sp = _spalten_3d(V)
+        if sp is None:
+            return None, None
+        aus = np.zeros((z.size, 3))
+        if not sp:
+            return aus, np.zeros(z.size)
+        F = np.concatenate([X, V[:, sp]], axis=1)
+        voll = _aaa_anpassen(z[idx], F)
+        klein = _aaa_anpassen(z[idx], F, m_max=len(voll[0]) - 2)
+        R, K = (np.real(_aaa_auswerten(q, z)[:, X.shape[1]:])
+                for q in (voll, klein))
+        gesamt = np.sum(R, axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            e = np.max(np.abs(R - K), axis=1) / np.abs(gesamt)
+        e = np.where(np.isfinite(e) & (gesamt > 0.0), e, np.inf)
+        e[idx] = 0.0
+        for q, k in enumerate(sp):
+            aus[:, k] = R[:, q]
+        return aus, e
 
     def _triplets_3d_vorab(self):
         """(Unbekannte, Triplets) des 3D-Systems je Frequenz, gezählt aus
@@ -8125,6 +8189,58 @@ class MicrophoneCapsule:
         self._ordnung_zeit = _time.perf_counter() - t0
         return p
 
+    def _verlustbilanz_3d(self, S, x, om):
+        """Verlustleistung des 3D-Felds (doppelter Zeitmittelwert) je
+        Kraftquadrat [m³/(Pa·s)], wenn eine Kraft mit der Verteilung des
+        Ausgangsgewichts W(r) die Frontmembran treibt: (vorn, Folie der
+        Frontmembran, hinten). Grundlage des Eigenrauschens in 3D
+        (Gegenprobe 86).
+
+        Fluktuations-Dissipations-Theorem: die Ausgangsgröße
+        V = ∫W·w dS schwankt thermisch mit
+
+            S_VV(ω) = −(4·k_B·T/ω)·Im χ = 4·k_B·T·D/ω²,  D = −ω·Im χ,
+
+        χ = V/F die Nachgiebigkeit für genau diese Kraft. D ist die
+        Summe aller örtlichen Verluste. Sie wird hier aus dem Feld selbst
+        gebildet, nicht aus Im χ: im Tiefton ist χ fast reell und die
+        kleine Differenz ginge in der Rundung verloren. Aus dem System S
+        (Druckzeilen: Flussbilanz, Membranzeilen: Kraftbilanz):
+
+            Luft:   Re(p^H·S_pp·p)      Folie: ω·Im(w^H·S_ww·w)
+
+        Die Kopplungen Druck–Membran leisten zusammen nichts. Die drei
+        Anteile sind dieselben Pfade wie in der Kette
+        (_membrane_port_impedance): vorn Strahlung und Frontgewebe, bei
+        zwei Backplates auch der vordere Film samt Löchern; hinten alles
+        hinter der Frontmembran samt passiver Rückmembran."""
+        g = self._g3d
+        NF, NM = g["NF"], g["NM"]
+        off_w = g["n_films"] * NF
+        off_n = off_w + g["n_mem"] * NM
+        art = np.full(x.size, 2)
+        art[off_w:off_w + NM] = 1
+        art[off_w + NM:off_n] = 3
+        art[off_n] = 0
+        if g["arch"] == "dual":
+            art[:NF] = 0
+            if self.ring_vent_w > 0.0:      # vorderer Ringraum
+                art[off_n + g["n_nodes"]] = 0
+        if g["dof"] is not None:            # je Unbekannte eine Zelle
+            y = np.empty(S.shape[0], dtype=complex)
+            art_k = np.empty(S.shape[0], dtype=int)
+            d = g["dof"][:x.size]
+            y[d], art_k[d] = x, art
+            x, art = y, art_k
+
+        def _form(q):
+            v = np.where(art == q, x, 0.0)
+            return complex(np.vdot(v, S @ v))
+        hinten = _form(2).real
+        if g["n_mem"] == 2:
+            hinten += om * _form(3).imag
+        return _form(0).real, om * _form(1).imag, hinten
+
     def _lu_solve_3d(self, S, rhs):
         """Löst das 3D-System S·x = rhs (Gegenprobe 57).
 
@@ -8191,7 +8307,7 @@ class MicrophoneCapsule:
         return x
 
     def _solve_3d(self, omega, want_rear=False, weight="output",
-                  want_node=False):
+                  want_node=False, want_loss=False):
         """3D-Sandwich-Lösung: Ausgangs-Volumenverschiebung je Einheits-
         Außendruck, U_front = X_f·p_front + X_r·p_rear.
 
@@ -8208,7 +8324,9 @@ class MicrophoneCapsule:
         zusätzlich die Rückmembran-Antworten (B_f, B_r) für
         Reziprozitätsprüfungen; mit ``want_node`` (nur single/dual)
         stattdessen (X_f, X_r, P_n, Q_n): Frontknotendruck und Fluss von
-        der Quelle ins Netzwerk bei p_front = 1 (s. pressure_response). Je Frequenz wird das dünn besetzte
+        der Quelle ins Netzwerk bei p_front = 1 (s. pressure_response); mit
+        ``want_loss`` nur die Verluste (nf, 3) für das Eigenrauschen
+        (s. _verlustbilanz_3d). Je Frequenz wird das dünn besetzte
         Gesamtsystem (einteilig: 2 Filme + 2 Membranfelder, ~24k
         Unbekannte; K67-Modus mit Zwischenspalt: 3 Filme, ~30k; fein
         ein Mehrfaches) einmal LU-faktorisiert — das 3D-Modell ist damit
@@ -8239,6 +8357,7 @@ class MicrophoneCapsule:
         Br = np.empty_like(Xf)
         Pn = np.full_like(Xf, np.nan)
         Qn = np.full_like(Xf, np.nan)
+        verlust = np.zeros((omega.size, 3))
 
         def _film_props(h_loc, om):
             a_v = 0.5 * h_loc * np.sqrt(1j * om * RHO0 / MU_AIR)
@@ -8342,7 +8461,12 @@ class MicrophoneCapsule:
                        else None)
             if treffer is None and interpoliert is not None:
                 treffer = interpoliert.get(float(om))
+            if (want_loss and treffer is not None
+                    and _verluste_3d(treffer) is None):
+                treffer = None              # Eintrag ohne Verluste
             if treffer is not None:
+                if want_loss:
+                    verlust[fidx] = _verluste_3d(treffer)
                 Xf[fidx], Xr[fidx], Bf[fidx], Br[fidx] = treffer[weight]
                 if treffer["recip"] is not None:
                     self._recip_3d = treffer["recip"]
@@ -8748,7 +8872,10 @@ class MicrophoneCapsule:
             S = coo_matrix((V_, (R_, C_)), shape=(n_unb, n_unb)).tocsc()
             self._roh_3d = R_.size          # Triplets vor dem Summieren
             del R_, C_, V_
-            rhs = np.zeros((N_tot, 2), dtype=complex)
+            # dritte Spalte: Kraft mit dem Ausgangsgewicht auf die Front-
+            # membran (Eigenrauschen, s. _verlustbilanz_3d)
+            rhs = np.zeros((N_tot, 3), dtype=complex)
+            rhs[off_w:off_w + NF, 2] = -w_outs["output"]
             if arch == "dual_diaphragm":
                 rhs[off_n + 0, 0] = 1.0 / Z_ext_f    # p_front am Frontknoten
                 rhs[off_n + 1, 1] = 1.0 / Z_ext_r    # p_rear am Rückknoten
@@ -8761,13 +8888,18 @@ class MicrophoneCapsule:
             if dof is None:
                 x = self._lu_solve_3d(S, rhs)
             else:
-                # die Quellen sitzen nur an den Knoten (Pᵀ·rhs), jede
+                # die Quellen sitzen nur an den Knoten und der Front-
+                # membran (Pᵀ·rhs, dort je Zelle eine Unbekannte), jede
                 # Zelle bekommt den Wert ihrer Unbekannten (x = P·y)
-                kn = np.arange(off_n, N_tot)
-                rhs_k = np.zeros((n_unb, 2), dtype=complex)
+                kn = np.concatenate([np.arange(off_w, off_w + NF),
+                                     np.arange(off_n, N_tot)])
+                rhs_k = np.zeros((n_unb, 3), dtype=complex)
                 rhs_k[dof[kn]] = rhs[kn]
                 x = self._lu_solve_3d(S, rhs_k)[dof[:N_tot]]
-            neu = {"recip": None, "knoten": None}
+            neu = {"recip": None, "knoten": None,
+                   "verlust": tuple(complex(v) for v in
+                                    self._verlustbilanz_3d(S, x[:, 2], om))}
+            verlust[fidx] = _verluste_3d(neu)
             for w_name, w_v in w_outs.items():
                 # Elektrodenbereich (die ersten NF Membranzellen) bzw. die
                 # ganze Membran (NM Zellen)
@@ -8803,6 +8935,8 @@ class MicrophoneCapsule:
                 Pn[fidx], Qn[fidx] = neu["knoten"]
             if speicher is not None:
                 speicher[float(om)] = neu
+        if want_loss:
+            return verlust
         if want_node:
             return Xf, Xr, Pn, Qn
         if want_rear:
@@ -10300,15 +10434,17 @@ class MicrophoneCapsule:
         Rauschbeitrag jedes Pfads proportional zu seinem Re{Z_i} — das
         liefert die Pfad-Zerlegung (Front-/Membran-/Rückpfad) gratis.
 
-        Nur für die ABCD-Modelle 1D/2D — der 3D-Feldlöser hat keinen
-        konzentrierten Membranzweig.
+        Nur für die ABCD-Modelle 1D/2D. Der 3D-Feldlöser hat keinen
+        konzentrierten Membranzweig; dort liefert die Verlustbilanz des
+        Felds dieselbe Größe (_verlustbilanz_3d, Gegenprobe 86).
 
         Rückgabe: (Z_tot, Z_front, Z_mem, Z_rear), je (len(omega),).
         """
         if self.squeeze_model == "3d":
             raise ValueError(
-                "Rauschberechnung nur für squeeze_model '1d'/'2d' — der "
-                "3D-Feldlöser hat keinen konzentrierten Membranzweig.")
+                "Membran-Portimpedanz nur für squeeze_model '1d'/'2d' — der "
+                "3D-Feldlöser hat keinen konzentrierten Membranzweig; das "
+                "Eigenrauschen rechnet dort _verlustbilanz_3d.")
         omega = np.atleast_1d(np.asarray(omega, dtype=float))
         T_front, T_mem, T_rear = self._assemble_parts(omega)
         A_f, B_f = T_front[0, 0], T_front[0, 1]
@@ -10350,6 +10486,11 @@ class MicrophoneCapsule:
         Eingangsrauschen zu hohen Frequenzen hin (das Mikrofon ist dort
         empfindlicher), wie in der Realität.
 
+        Im 3D-Modell steht an der Stelle von S_qq/ω² die Schwankung der
+        Ausgangsverschiebung aus den örtlichen Verlusten des Felds,
+        4·k_B·T·D/ω² (s. _verlustbilanz_3d, Gegenprobe 86) — aus derselben
+        Lösung wie die Übertragung H.
+
         Rückgabe: dict
             'frequency_hz'
             'psd_pa2_hz'   — S_p,eq [Pa²/Hz]
@@ -10360,6 +10501,19 @@ class MicrophoneCapsule:
         """
         f = np.atleast_1d(np.asarray(frequencies_hz, dtype=float))
         omega = 2.0 * np.pi * f
+        if self.squeeze_model == "3d":
+            D = self._solve_3d(omega, want_loss=True)     # (nf, 3)
+            D_tot = np.sum(D, axis=1)
+            H = self.transfer_function(f, angle_deg=0.0)
+            S_v = (self._theta / omega) ** 2 * (
+                4.0 * K_BOLTZ * T_KELVIN * D_tot)
+            S_p = S_v / np.maximum(np.abs(H) ** 2, 1e-300)
+            anteil = D / np.where(D_tot > 0.0, D_tot, np.nan)[:, None]
+            return {
+                "frequency_hz": f, "psd_pa2_hz": S_p,
+                "asd_pa_shz": np.sqrt(S_p), "psd_v2_hz": S_v,
+                "frac_front": anteil[:, 0], "frac_mem": anteil[:, 1],
+                "frac_rear": anteil[:, 2]}
         Z_tot, Z_f, Z_m, Z_r = self._membrane_port_impedance(omega)
         reZ = np.real(Z_tot)
         # Kurzschluss-Volumenfluss-Rauschdichte am Membranzweig
@@ -10379,8 +10533,8 @@ class MicrophoneCapsule:
             "frac_rear": np.real(Z_r) / reZ_safe,
         }
 
-    def self_noise(self, f_min=20.0, f_max=20000.0, n_points=1200,
-                   spectrum=None, refine=True):
+    def self_noise(self, f_min=20.0, f_max=20000.0, n_points=None,
+                   spectrum=None, refine=None):
         """A- und Z-bewerteter Ersatzgeräuschpegel (Eigenrauschen) [dB SPL].
 
         Integriert die äquivalente Eingangs-Druckrauschdichte über das
@@ -10411,7 +10565,16 @@ class MicrophoneCapsule:
         der A-Pegel mit 1200 Punkten 0.53 dB zu tief (0.21 statt 0.74 dB);
         mit einer einzigen Runde von 129 Punkten über ±4 % bleiben 0.05 dB
         (Gegenprobe 46). Abschalten nur, um genau das zu zeigen.
+
+        3D: jede zusätzliche Frequenz ist dort eine Feldlösung. Vorgabe
+        sind deshalb 200 statt 1200 Frequenzen und keine Nachverfeinerung.
+        Ob das Raster reicht, sagt ``raster_db``: um so viel ändert sich
+        der A-Pegel, wenn nur jede zweite Stützstelle zählt. Der wahre
+        Rasterfehler ist bei glattem Verlauf rund ein Drittel davon.
         """
+        feld = self.squeeze_model == "3d"
+        n_points = (200 if feld else 1200) if n_points is None else n_points
+        refine = (not feld) if refine is None else refine
         if spectrum is None:
             f = np.logspace(np.log10(f_min), np.log10(f_max), int(n_points))
             sp = self.noise_spectrum(f)
@@ -10443,20 +10606,26 @@ class MicrophoneCapsule:
         S = sp["psd_pa2_hz"]
         w_a = self._a_weighting(f)
 
+        def _pegel(p2):
+            return 20.0 * np.log10(np.sqrt(max(p2, 1e-300)) / P_REF)
+
         def _spl(weight, frac=None):
             integ = S * weight ** 2
             if frac is not None:
                 integ = integ * np.nan_to_num(frac, nan=0.0)
-            p2 = float(_trapz(integ, f))
-            return 20.0 * np.log10(np.sqrt(max(p2, 1e-300)) / P_REF)
+            return _pegel(float(_trapz(integ, f)))
 
         ones = np.ones_like(f)
+        # jede zweite Stützstelle, die Ränder bleiben
+        halb = np.unique(np.append(np.arange(0, f.size, 2), f.size - 1))
+        grob = _pegel(float(_trapz((S * w_a ** 2)[halb], f[halb])))
         return {
             "spl_a_db": _spl(w_a),
             "spl_z_db": _spl(ones),
             "spl_a_front_db": _spl(w_a, sp["frac_front"]),
             "spl_a_mem_db": _spl(w_a, sp["frac_mem"]),
             "spl_a_rear_db": _spl(w_a, sp["frac_rear"]),
+            "raster_db": abs(grob - _spl(w_a)),
             "f_min_hz": float(f_min),
             "f_max_hz": float(f_max),
         }

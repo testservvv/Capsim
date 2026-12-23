@@ -56,14 +56,14 @@
   "art": "stand"
  },
  "gp17.debenham_ohne_freistich": {
-  "wert": 6.71250656015022,
+  "wert": 6.71250656014989,
   "einheit": "",
   "text": "Debenham ohne Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
   "art": "stand"
  },
  "gp17.debenham_verhaeltnis": {
-  "wert": 5.4044800453485085,
+  "wert": 5.404480045354451,
   "einheit": "",
   "text": "Debenham mit Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
@@ -84,7 +84,7 @@
   "art": "stand"
  },
  "gp18.f_h_debenham": {
-  "wert": 3094.470512659712,
+  "wert": 3094.470512666319,
   "einheit": "Hz",
   "text": "interne Resonanz Debenham (Freistich)",
   "test": "tests/test_grundlagen.py::test_gp18_angle_responses_helmholtz_frequenz",
@@ -931,6 +931,20 @@
   "einheit": "dB",
   "text": "K67 nominal, 60 V: 1 kHz mit/ohne Streufeld (2D)",
   "test": "tests/test_streufeld.py::test_gp83c_kapsel",
+  "art": "stand"
+ },
+ "gp86c.bk4134_rauschen_2d": {
+  "wert": 18.679436049885812,
+  "einheit": "dB(A)",
+  "text": "Eigenrauschen B&K 4134 in 2D (COMSOL 18,7)",
+  "test": "tests/test_rauschen_3d.py::test_gp86c_bk4134",
+  "art": "stand"
+ },
+ "gp86c.bk4134_rauschen_3d": {
+  "wert": 18.871405677334486,
+  "einheit": "dB(A)",
+  "text": "Eigenrauschen B&K 4134 in 3D (COMSOL 18,7)",
+  "test": "tests/test_rauschen_3d.py::test_gp86c_bk4134",
   "art": "stand"
  }
 }
