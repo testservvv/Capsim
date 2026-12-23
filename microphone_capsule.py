@@ -271,6 +271,7 @@ class _BemRand(dict):
     def __init__(self):
         super().__init__()
         self.k0 = None
+        self.interpol = None         # s. _bem_interpolation
         self.bytes = 0
 
     def setze(self, schluessel, u):
@@ -1347,7 +1348,7 @@ def _speicher_zurueckgeben():
         pass
 
 
-def _aaa_anpassen(z, F, m_max=None, tol=1e-12):
+def _aaa_anpassen(z, F, m_max=None, tol=1e-12, norm=None):
     """Mengenwertige AAA-Anpassung: rationale Funktionen mit GEMEINSAMEN
     Stützstellen und Gewichten an F (M × p) auf z (Nakatsukasa, Sète,
     Trefethen 2018; mehrere Funktionen: Lietaert u. a. 2022).
@@ -1356,10 +1357,14 @@ def _aaa_anpassen(z, F, m_max=None, tol=1e-12):
     Stützstelle; die Gewichte folgen aus dem kleinsten Singulärvektor der
     relativ gewichteten Loewner-Matrix aller Funktionen. Höchstens
     ``m_max`` Stützstellen (Vorgabe: so viele, wie die übrigen Stellen
-    bestimmen). Rückgabe (z_j, F_j, w_j)."""
+    bestimmen). ``norm``: Bezug der Abweichung je Stelle (M Werte) statt
+    des Betrags jeder einzelnen Funktion. Rückgabe (z_j, F_j, w_j)."""
     M, p = F.shape
-    Fs = F / np.max(np.abs(F), axis=0)
-    betrag = np.abs(Fs)
+    if norm is None:
+        Fs = F / np.max(np.abs(F), axis=0)
+        betrag = np.abs(Fs)
+    else:
+        Fs, betrag = F, np.asarray(norm)[:, None]
     grenze = max(1, (M * p) // (p + 1))
     grenze = grenze if m_max is None else max(1, min(grenze, m_max))
     frei = np.ones(M, dtype=bool)
@@ -1398,6 +1403,22 @@ def _aaa_auswerten(anpassung, z):
     for i, j in zip(*np.nonzero(treffer)):
         aus[i] = Fs[j]
     return aus
+
+
+def _aaa_pole(anpassung):
+    """Pole der Anpassung aus _aaa_anpassen (verallgemeinertes
+    Eigenwertproblem der baryzentrischen Form)."""
+    from scipy.linalg import eigvals
+    zs, _, w = anpassung
+    m = len(zs)
+    E = np.zeros((m + 1, m + 1), dtype=complex)
+    E[0, 1:], E[1:, 0] = w, 1.0
+    E[1:, 1:] = np.diag(zs)
+    B = np.eye(m + 1)
+    B[0, 0] = 0.0
+    with np.errstate(all="ignore"):
+        pole = eigvals(E, B)
+    return pole[np.isfinite(pole)]
 
 
 def _aaa_zwei_grade(z, idx, F):
@@ -1645,6 +1666,12 @@ class MicrophoneCapsule:
             Durchmesser), deshalb ``None`` als Voreinstellung. Für die
             Doppelmembran-Bauform wird stattdessen ``d_ext`` benutzt (die
             beiden Membranen sitzen auf den beiden Stirnflächen).
+        bem_interpolation : bool
+            Nur mit ``axial_body_model='bem'``. ``True``: werden viele
+            Frequenzen gebraucht, rechnet das Randelementverfahren nur
+            einige und interpoliert den Rest (s.
+            :meth:`_bem_interpolation`, Gegenprobe 84). ``False``
+            (Standard): jede Frequenz einzeln.
         include_diffraction : bool
             ``True`` (Standard): Druckstau/Abschattung am Kapselkörper wird
             über die exakte Streuung der ebenen Welle an einer starren
@@ -2011,6 +2038,7 @@ class MicrophoneCapsule:
         bem_body_diameter=56e-3,
         bem_body_gap=15e-3,
         bem_body_length=80e-3,
+        bem_interpolation=False,
         # --- Spaltfilm-Modell -----------------------------------------------
         squeeze_model="1d",
         half_rotation_deg=None,
@@ -2393,6 +2421,10 @@ class MicrophoneCapsule:
         self.bem_body_diameter = float(bem_body_diameter)
         self.bem_body_gap = float(bem_body_gap)
         self.bem_body_length = float(bem_body_length)
+        # Randlösung interpolieren (Gegenprobe 84); Vorgabe: jede Frequenz
+        # einzeln. bem_bericht: s. _bem_interpolation
+        self.bem_interpolation = bool(bem_interpolation)
+        self.bem_bericht = None
         if ab == "bem" and self.bem_body_diameter > 0.0:
             if self.bem_body_gap <= 2e-3 or self.bem_body_length <= 5e-3:
                 raise ParameterFehler("bem_koerper")
@@ -5455,6 +5487,23 @@ class MicrophoneCapsule:
     # der Körpergröße skaliert. Als Klassenkonstante, damit die Gitter-
     # konvergenz prüfbar ist (Gegenprobe 41).
     _BEM_H_MAX = 1.0e-3
+    # Innenpunkte je Körper gegen die irregulären Frequenzen (CHIEF,
+    # Gegenprobe 84) und ihr Gewicht in der Ausgleichsrechnung: mit
+    # Gewicht 1 blieben am Körper Ø 56 mm bis 9 % Rest, mit 10 liegt der
+    # Rest unter dem Netzfehler
+    _BEM_CHIEF = 24
+    _BEM_CHIEF_GEWICHT = 10.0
+    # Interpolation der Randlösung (Gegenprobe 84): Band [Hz], Grenze der
+    # Abweichung, Startfrequenzen, neue je Runde, Runden nacheinander,
+    # höchstens gerechnete Frequenzen und Mindestzahl fehlender Frequenzen,
+    # ab der sie sich lohnt
+    _BEM_IP_BAND = (10.0, 25000.0)
+    _BEM_IP_TOL = 1e-4
+    _BEM_IP_START = 12
+    _BEM_IP_NEU = 4
+    _BEM_IP_RUNDEN = 2
+    _BEM_IP_MAX = 120
+    _BEM_IP_MIN = 40
     _BEM_G4 = np.array([-0.8611363116, -0.3399810436,
                         0.3399810436, 0.8611363116])
     _BEM_W4 = np.array([0.3478548451, 0.6521451549,
@@ -5508,6 +5557,23 @@ class MicrophoneCapsule:
         )
 
     @classmethod
+    def _bem_innenpunkte(cls, R, z0, z1):
+        """CHIEF-Punkte im Zylinder (Radius R, z0 < z < z1).
+
+        Bei den Eigenfrequenzen des INNENRAUMS (Druck null am Rand) ist
+        die Randintegralgleichung allein nicht eindeutig; ein Innenpunkt
+        hilft nur, wenn er nicht auf einer Knotenfläche der Eigenform
+        liegt. Bis Gegenprobe 84 waren es zwei Punkte im Kopf (beide in
+        der Mittelebene, dem Knoten jeder zweiten Form) und drei im
+        Körper: am Körper Ø 56 mm sprang der Rückdruck bei 9,78 kHz auf
+        0,1 % Breite um 7 dB. Jetzt gleichmäßig gestreut (additive Folge
+        ohne gemeinsame Knotenflächen), mit Abstand zum Rand."""
+        i = np.arange(1, cls._BEM_CHIEF + 1)
+        r = 0.8 * R * np.sqrt((0.7548776662466927 * i) % 1.0)
+        z = z0 + (z1 - z0) * (0.2 + 0.6 * ((0.5698402909980532 * i) % 1.0))
+        return list(zip(r.tolist(), z.tolist()))
+
+    @classmethod
     def _bem_phi_quad(cls):
         """φ-Quadratur [0, 2π), t²-geclustert um φ = 0 (Nähe-Peak)."""
         t = (np.arange(cls._BEM_NPHI) + 0.5) / cls._BEM_NPHI
@@ -5520,24 +5586,37 @@ class MicrophoneCapsule:
         """Zeilenblock des Ringkern-Operators: für Aufpunkte (xr, xz)
         [Form (B,)] die Integrale ∮ ∂G/∂n_y dS über alle Elemente.
         Rückgabe (B, N)."""
+        W4 = MicrophoneCapsule._BEM_W4
+        faktor = elems["gr"] * W4 * elems["L"][:, None] / (4.0 * np.pi)
         gr = elems["gr"][None, :, :, None]           # (1, N, 4, 1)
         gz = elems["gz"][None, :, :, None]
         nr = elems["nr"][None, :, None, None]
         nz = elems["nz"][None, :, None, None]
-        xr_ = xr[:, None, None, None]
-        xz_ = xz[:, None, None, None]
-        R2 = ((xz_ - gz)**2 + xr_**2 + gr**2
-              - 2.0 * xr_ * gr * cphi)
-        R = np.sqrt(np.maximum(R2, 1e-30))
-        ndot = nr * (gr - xr_ * cphi) + nz * (gz - xz_)
-        if static:
-            g = -ndot / (4.0 * np.pi * R**3)
-        else:
-            g = (ndot * (1j * k * R - 1.0) * np.exp(1j * k * R)
-                 / (4.0 * np.pi * R**3))
-        ring = np.sum(g * (gr * wphi), axis=-1)      # (B, N, 4)
-        W4 = MicrophoneCapsule._BEM_W4
-        return np.sum(ring * W4[None, None, :], axis=-1) * elems["L"][None, :]
+        B, N = xr.size, elems["L"].size
+        aus = np.empty((B, N), dtype=complex)
+        # Kleine Zeilenblöcke (bleiben im Prozessor-Cache) und reelle
+        # Rechnung (Sinus/Kosinus statt komplexer Exponentialfunktion):
+        # zusammen 2–3-mal so schnell (Gegenprobe 84)
+        for b0 in range(0, B, 4):
+            x = xr[b0:b0 + 4, None, None, None]
+            z = xz[b0:b0 + 4, None, None, None]
+            R2 = (z - gz)**2 + x**2 + gr**2 - (2.0 * x * gr) * cphi
+            np.maximum(R2, 1e-30, out=R2)
+            R = np.sqrt(R2)
+            # n·(y − x)·w/R³
+            g = nr * gr + nz * (gz - z) - (nr * x) * cphi
+            g *= wphi / (R2 * R)
+            if static:
+                aus[b0:b0 + 4] = -np.sum(np.sum(g, axis=-1) * faktor, axis=-1)
+                continue
+            # (jkR − 1)·e^{jkR}
+            kR = k * R
+            co, si = np.cos(kR), np.sin(kR)
+            re = np.einsum("ijkl,ijkl->ijk", g, -co - kR * si)
+            im = np.einsum("ijkl,ijkl->ijk", g, kR * co - si)
+            aus[b0:b0 + 4] = (np.sum(re * faktor, axis=-1)
+                              + 1j * np.sum(im * faktor, axis=-1))
+        return aus
 
     def _bem_geometry(self):
         """Kontur Kapselkopf (+ optionaler Körperzylinder), Membranmasken,
@@ -5560,7 +5639,7 @@ class MicrophoneCapsule:
         pts = self._bem_contour(segs, rf=rf, h=h_el)
         elems = self._bem_elems(pts)
         n_head = elems["L"].size
-        chief = [(0.0, 0.0), (0.55 * Rh, 0.0)]
+        chief = self._bem_innenpunkte(Rh, zr, zf)
         if self.bem_body_diameter > 0.0:
             Rb = 0.5 * self.bem_body_diameter
             z0 = zr - self.bem_body_gap
@@ -5573,9 +5652,7 @@ class MicrophoneCapsule:
             eb = self._bem_elems(self._bem_contour(segs_b, h=1.6e-3))
             elems = {kk: np.concatenate([elems[kk], eb[kk]], axis=0)
                      for kk in elems}
-            chief += [(0.0, z0 - 0.25 * self.bem_body_length),
-                      (0.0, z0 - 0.75 * self.bem_body_length),
-                      (0.5 * Rb, z0 - 0.5 * self.bem_body_length)]
+            chief += self._bem_innenpunkte(Rb, z1, z0)
         mr, mz = elems["mid_r"], elems["mid_z"]
         w_area = 2.0 * np.pi * mr * elems["L"]
         front = (np.abs(mz - zf) < 1e-6) & (mr <= self.a_mem)
@@ -5589,7 +5666,7 @@ class MicrophoneCapsule:
         else:
             w_rear = self._bem_rear_inlet_weights(elems, n_head, zf, zr, rf)
         self._bem_geo = dict(elems=elems, chief=chief, w_area=w_area,
-                             front=front, w_rear=w_rear)
+                             front=front, w_rear=w_rear, n_head=n_head)
         return self._bem_geo
 
     def _bem_rear_inlet_weights(self, elems, n_head, zf, zr, rf):
@@ -5649,6 +5726,197 @@ class MicrophoneCapsule:
             w[wand[j]] = t
         return w
 
+    def _bem_bereit(self):
+        """(Geometrie, Speicher der Randlösungen dieser Kontur) mit dem
+        statischen Kern geo["_K0"] — beides über Kapseln hinweg
+        (Gegenprobe 74, s. _bem_front_modes)."""
+        geo = self._bem_geometry()
+        elems = geo["elems"]
+        cphi, wphi = self._bem_phi_quad()
+        rand = _bem_randspeicher(elems, geo["chief"], cphi, wphi)
+        if "_K0" not in geo:
+            if rand.k0 is None:
+                K0 = self._bem_ring_rows(0.0, elems["mid_r"], elems["mid_z"],
+                                         elems, cphi, wphi, static=True)
+                rows = np.arange(K0.shape[0])
+                row0 = np.sum(K0, axis=1) - K0[rows, rows]
+                rand.k0 = (K0, row0, float(np.max(
+                    np.abs(row0 + K0[rows, rows] + 0.5))))
+            geo["_K0"] = rand.k0
+        self._bem_solid_angle_residual = geo["_K0"][2]
+        return geo, rand
+
+    def _bem_loesen(self, geo, rand, om, theta):
+        """Randlösung u (N × Nθ) EINER Frequenz rechnen und in ``rand``
+        ablegen. Braucht den statischen Kern geo["_K0"]."""
+        from scipy.special import j0 as _bessel_j0
+        elems, chief = geo["elems"], geo["chief"]
+        N = elems["L"].size
+        cphi, wphi = self._bem_phi_quad()
+        mr, mz = elems["mid_r"], elems["mid_z"]
+        cr = np.array([c[0] for c in chief])
+        cz = np.array([c[1] for c in chief])
+        ct, st = np.cos(theta), np.sin(theta)
+        K0, row0, _ = geo["_K0"]
+        rows = np.arange(N)
+        k = om / C_AIR
+
+        def _pinc(r, z):
+            return (_bessel_j0(np.outer(st * k, r))
+                    * np.exp(-1j * np.outer(ct * k, z))).T   # (Npunkte, Nθ)
+        K = self._bem_ring_rows(k, mr, mz, elems, cphi, wphi)
+        # Diagonale: statische Identität Σ_j K0_ij = -1/2
+        K[rows, rows] = K[rows, rows] - K0[rows, rows] + (-0.5 - row0)
+        w = self._BEM_CHIEF_GEWICHT
+        A = np.vstack([0.5 * np.eye(N) - K,
+                       -w * self._bem_ring_rows(k, cr, cz, elems, cphi, wphi)])
+        b = np.vstack([_pinc(mr, mz), w * _pinc(cr, cz)])
+        # LAPACK setzt auf manchen Plattformen (Apple Accelerate)
+        # Gleitkomma-Flags, die numpy erst beim NÄCHSTEN ufunc meldet —
+        # als "divide by zero encountered in matmul" mitten in der
+        # Projektion. Deshalb hier gekapselt und das ERGEBNIS geprüft,
+        # statt sich auf Warnungen zu verlassen.
+        with np.errstate(all="ignore"):
+            u, *_ = np.linalg.lstsq(A, b, rcond=None)
+            if not np.all(np.isfinite(u)):
+                raise ParameterFehler(
+                    "bem_unloesbar", f=om / (2 * np.pi), n=N,
+                    kond=np.linalg.cond(A))
+        for j, th in enumerate(theta):
+            rand.setze((float(om), float(th)), u[:N, j].copy())
+        return u[:N]
+
+    _BEM_IP_THETA = np.array([0.0, 0.5 * np.pi, np.pi])
+
+    def _bem_interpolation(self, geo, rand, omega, theta, neu):
+        """Interpolation der Randlösung am Kopf (Gegenprobe 84) oder None,
+        wenn die Frequenzen ``neu`` einzeln zu rechnen sind.
+
+        Der Oberflächendruck u ist eine glatte Funktion der Frequenz: die
+        Resonanzen des Außenraums sind stark gedämpft. Eine gemeinsame
+        rationale Funktion in jω (_aaa_anpassen) beschreibt ihn an allen
+        Elementen des Kopfs und für θ = 0/90/180°. Sie gehört zur KONTUR
+        und zum ganzen Band, nicht zum Raster einer Kapsel: auch die
+        Stellen der Modellgrenze (homogenization_limit) und der
+        Rauschverfeinerung (self_noise) kommen aus ihr, und jede weitere
+        Kapsel mit demselben Kopf findet sie vor.
+
+        Interpoliert wird v = (u − 1)/(jk), nicht u: im Tiefton ist u ≈ 1,
+        und eine Niere lebt von der kleinen Differenz zwischen Vorder- und
+        Rückseite. Bezug der Abweichung ist das größte |v| der Frequenz.
+
+        Wie bei interpolation_3d wird je Runde an neuen Frequenzen der
+        Fehler der VORHERIGEN Anpassung gemessen (zwei, wo sich zwei
+        Grade am meisten unterscheiden, zwei in den größten Lücken);
+        fertig ist sie nach _BEM_IP_RUNDEN Runden nacheinander unter
+        _BEM_IP_TOL. Pole dicht an der Frequenzachse könnten zwischen den
+        Prüfstellen liegen; dort wird deshalb eigens geprüft."""
+        f_lo, f_hi = self._BEM_IP_BAND
+        if (not self.bem_interpolation or len(neu) == 0
+                or "n_head" not in geo or rand.interpol is False
+                or not np.all(np.isin(theta, self._BEM_IP_THETA))):
+            return None
+        f_neu = omega[[i for i, _ in neu]] / (2.0 * np.pi)
+        if (f_neu.min() < f_lo * (1.0 - 1e-9)
+                or f_neu.max() > f_hi * (1.0 + 1e-9)):
+            return None
+        if rand.interpol is None:
+            if len(neu) < self._BEM_IP_MIN:
+                return None
+            rand.interpol = self._bem_interpolation_bauen(geo, rand)
+            if rand.interpol is not False:
+                rand.bytes += sum(x.nbytes for x in
+                                  rand.interpol["anpassung"])
+        self.bem_bericht = (None if rand.interpol is False else
+                            {k: rand.interpol[k] for k in
+                             ("gerechnet", "fehler", "kontrollen")})
+        return rand.interpol or None
+
+    def _bem_interpolation_bauen(self, geo, rand):
+        """Rechnet die Stützfrequenzen und passt an (s.
+        _bem_interpolation); False, wenn _BEM_IP_MAX nicht genügt."""
+        n_kopf, theta = geo["n_head"], self._BEM_IP_THETA
+        f_lo, f_hi = self._BEM_IP_BAND
+        skala = 2.0 * np.pi * 1.0e4
+        werte = {}
+
+        def _hole(f):
+            om = float(2.0 * np.pi * f)
+            if all((om, float(t)) in rand for t in theta):
+                u = np.stack([rand[(om, float(t))] for t in theta], axis=1)
+            else:
+                u = self._bem_loesen(geo, rand, om, theta)
+                self._bem_solves = getattr(self, "_bem_solves", 0) + 1
+            werte[float(f)] = ((u[:n_kopf] - 1.0)
+                               / (1j * om / C_AIR)).ravel()
+            return werte[float(f)]
+        for x in np.linspace(np.sqrt(f_lo), np.sqrt(f_hi),
+                             self._BEM_IP_START):
+            _hole(x**2)
+        pruef = np.linspace(np.sqrt(f_lo), np.sqrt(f_hi), 400)**2
+        gemessen = []
+        while True:
+            fs = np.array(sorted(werte))
+            V = np.array([werte[f] for f in fs])
+            z = 2j * np.pi * fs / skala
+            norm = np.max(np.abs(V), axis=1)
+            voll = _aaa_anpassen(z, V, tol=1e-7, norm=norm)
+            klein = _aaa_anpassen(z, V, m_max=max(1, len(voll[0]) - 2),
+                                  tol=1e-7, norm=norm)
+            pol = _aaa_pole(voll) * skala / (2.0 * np.pi)
+            nah = pol.imag[(np.abs(pol.real) < 0.02 * np.abs(pol.imag))
+                           & (pol.imag > f_lo) & (pol.imag < f_hi)]
+            stellen = np.unique(np.concatenate([pruef, nah]))
+            zp = 2j * np.pi * stellen / skala
+            R = _aaa_auswerten(voll, zp)
+            with np.errstate(all="ignore"):
+                e = (np.max(np.abs(R - _aaa_auswerten(klein, zp)), axis=1)
+                     / np.max(np.abs(R), axis=1))
+            e = np.where(np.isfinite(e), e, np.inf)
+            e[np.isin(stellen, fs)] = 0.0
+            letzte = gemessen[-self._BEM_IP_RUNDEN:]
+            if (len(letzte) == self._BEM_IP_RUNDEN
+                    and max(max(a, b) for a, b in letzte) < self._BEM_IP_TOL
+                    and e.max() < self._BEM_IP_TOL):
+                return {"anpassung": voll, "skala": skala,
+                        "gerechnet": fs.size,
+                        "fehler": max(a for a, _ in letzte),
+                        "kontrollen": self._BEM_IP_RUNDEN
+                        * self._BEM_IP_NEU}
+            if fs.size + self._BEM_IP_NEU > self._BEM_IP_MAX:
+                return False
+            unsicher = float(e.max())
+            wahl = []
+            for _ in range(self._BEM_IP_NEU // 2):
+                q = int(np.argmax(e))
+                if e[q] <= 0.0:
+                    break
+                wahl.append(float(stellen[q]))
+                e[np.abs(np.sqrt(stellen) - np.sqrt(stellen[q])) < 2.5] = 0.0
+            while len(wahl) < self._BEM_IP_NEU:   # Mitte der größten Lücke
+                x = np.sqrt(np.array(sorted(set(werte) | set(wahl))))
+                q = int(np.argmax(np.diff(x)))
+                wahl.append(float((0.5 * (x[q] + x[q + 1]))**2))
+            R = _aaa_auswerten(voll, 2j * np.pi * np.array(wahl) / skala)
+            wahr = np.array([_hole(f) for f in wahl])
+            fehler = float(np.max(np.max(np.abs(R - wahr), axis=1)
+                                  / np.max(np.abs(wahr), axis=1)))
+            gemessen.append((fehler if np.isfinite(fehler) else np.inf,
+                             unsicher))
+
+    def _bem_interpoliert(self, ip, omega, theta, N):
+        """Randlösung (Nω × N × Nθ) aus der Interpolation; jenseits des
+        Kopfs (Mikrofonkörper) null — dort liest sie niemand."""
+        V = _aaa_auswerten(ip["anpassung"], 1j * omega / ip["skala"])
+        n_t = self._BEM_IP_THETA.size
+        V = V.reshape(omega.size, -1, n_t)
+        spalte = [int(np.argmin(np.abs(self._BEM_IP_THETA - t)))
+                  for t in theta]
+        u = np.zeros((omega.size, N, len(spalte)), dtype=complex)
+        u[:, :V.shape[1]] = (1.0 + (1j * omega / C_AIR)[:, None, None]
+                             * V[:, :, spalte])
+        return u
+
     def _bem_front_modes(self, omega, theta):
         """Frontfaktoren ALLER gebrauchten Membranmoden UND der Transfer.
 
@@ -5695,26 +5963,16 @@ class MicrophoneCapsule:
         Der letzte Satz wird zusätzlich identisch zurückgegeben, weil
         :meth:`_source_pressures` ihn zweimal braucht (Grundmode und
         Modenverhältnisse)."""
-        from scipy.special import j0 as _bessel_j0
         omega = np.atleast_1d(np.asarray(omega, dtype=float))
         theta = np.atleast_1d(np.asarray(theta, dtype=float))
         key = (omega.tobytes(), theta.tobytes())
         cached = getattr(self, "_bem_cache", None)
         if cached is not None and cached[0] == key:
             return cached[1], cached[2]
-        geo = self._bem_geometry()
-        elems, chief = geo["elems"], geo["chief"]
+        geo, rand = self._bem_bereit()
         w_area, front, w_rear = geo["w_area"], geo["front"], geo["w_rear"]
-        N = elems["L"].size
-        cphi, wphi = self._bem_phi_quad()
-        mr, mz = elems["mid_r"], elems["mid_z"]
-        cr = np.array([c[0] for c in chief])
-        cz = np.array([c[1] for c in chief])
-        ct, st = np.cos(theta), np.sin(theta)
-
-        def _pinc(k, r, z):
-            return (_bessel_j0(np.outer(st * k, r))
-                    * np.exp(-1j * np.outer(ct * k, z))).T   # (Npunkte, Nθ)
+        mr = geo["elems"]["mid_r"]
+        N = mr.size
 
         # Die BEM-LÖSUNG hängt nicht von der Membranmode ab — nur die
         # Projektion danach. Deshalb wird einmal gelöst und auf alle
@@ -5727,25 +5985,6 @@ class MicrophoneCapsule:
         store = geo.setdefault("_cache", {})
         if len(store) > 60000:                    # Speicher begrenzen
             store.clear()
-        # Randlösungen und statischer Kern dieser Kontur, über Kapseln
-        # hinweg (Gegenprobe 74, s. unten)
-        rand = _bem_randspeicher(elems, chief, cphi, wphi)
-        if "_K0" not in geo:
-            if rand.k0 is None:
-                K0 = np.empty((N, N), dtype=complex)
-                for b0 in range(0, N, 32):
-                    b1 = min(b0 + 32, N)
-                    K0[b0:b1] = self._bem_ring_rows(0.0, mr[b0:b1],
-                                                    mz[b0:b1], elems, cphi,
-                                                    wphi, static=True)
-                rows0 = np.arange(N)
-                row0 = np.sum(K0, axis=1) - K0[rows0, rows0]
-                rand.k0 = (K0, row0, float(np.max(
-                    np.abs(row0 + K0[rows0, rows0] + 0.5))))
-            geo["_K0"] = rand.k0
-        K0, row0, res0 = geo["_K0"]
-        self._bem_solid_angle_residual = res0
-        rows = np.arange(N)
         # Welche (ω, θ) fehlen noch?
         todo = []
         for i, om in enumerate(omega):
@@ -5765,37 +6004,19 @@ class MicrophoneCapsule:
         neu_loesen = [(i, miss) for i, miss in todo
                       if any((float(omega[i]), float(theta[j])) not in rand
                              for j in miss)]
-        self._bem_solves = getattr(self, "_bem_solves", 0) + len(neu_loesen)
+        # Viele neue Frequenzen: aus der Interpolation der Randlösung
+        # (Gegenprobe 84), sonst jede einzeln
+        ip = self._bem_interpolation(geo, rand, omega, theta, neu_loesen)
+        if ip is not None:
+            u_ip = self._bem_interpoliert(ip, omega, theta, N)
+        self._bem_solves = (getattr(self, "_bem_solves", 0)
+                            + (len(neu_loesen) if ip is None else 0))
         neu_i = {i for i, _ in neu_loesen}
         for i, miss in todo:
-            if i in neu_i:
-                k = omega[i] / C_AIR
-                K = np.empty((N, N), dtype=complex)
-                for b0 in range(0, N, 32):
-                    b1 = min(b0 + 32, N)
-                    K[b0:b1] = self._bem_ring_rows(k, mr[b0:b1], mz[b0:b1],
-                                                   elems, cphi, wphi)
-                # Diagonale: statische Identität Σ_j K0_ij = -1/2
-                K[rows, rows] = (K[rows, rows] - K0[rows, rows]
-                                 + (-0.5 - row0))
-                A = np.vstack([0.5 * np.eye(N) - K,
-                               -self._bem_ring_rows(k, cr, cz, elems, cphi,
-                                                    wphi)])
-                b = np.vstack([_pinc(k, mr, mz), _pinc(k, cr, cz)])[:, miss]
-                # LAPACK setzt auf manchen Plattformen (Apple Accelerate)
-                # Gleitkomma-Flags, die numpy erst beim NÄCHSTEN ufunc
-                # meldet — als "divide by zero encountered in matmul" mitten
-                # in der Projektion. Deshalb hier gekapselt und das ERGEBNIS
-                # geprüft, statt sich auf Warnungen zu verlassen.
-                with np.errstate(all="ignore"):
-                    u, *_ = np.linalg.lstsq(A, b, rcond=None)
-                    if not np.all(np.isfinite(u)):
-                        raise ParameterFehler(
-                            "bem_unloesbar", f=omega[i] / (2 * np.pi), n=N,
-                            kond=np.linalg.cond(A))
-                for jj, j in enumerate(miss):
-                    rand.setze((float(omega[i]), float(theta[j])),
-                               u[:N, jj].copy())
+            if i in neu_i and ip is not None:
+                u = u_ip[i][:, miss]
+            elif i in neu_i:
+                u = self._bem_loesen(geo, rand, omega[i], theta[miss])
             else:
                 u = np.stack([rand[(float(omega[i]), float(theta[j]))]
                               for j in miss], axis=1)
@@ -5822,6 +6043,21 @@ class MicrophoneCapsule:
                 G[i, j] = Gv
         self._bem_cache = (key, F, G)
         return F, G
+
+    def beugung_vorbereiten(self, f_hz):
+        """Interpolation der Beugung (BEM) für das Raster ``f_hz`` [Hz]
+        bereitstellen, wenn sie eingeschaltet ist und sich lohnt: wer
+        danach in kleinen Blöcken rechnet, löst nicht jede Frequenz neu.
+        Ohne Interpolation ohne Wirkung."""
+        if not (self.include_diffraction and self.bem_interpolation
+                and self.axial_body_model == "bem"):
+            return
+        geo, rand = self._bem_bereit()
+        om = 2.0 * np.pi * np.asarray(f_hz, dtype=float)
+        neu = [(i, None) for i, o in enumerate(om)
+               if any((float(o), float(t)) not in rand
+                      for t in self._BEM_IP_THETA)]
+        self._bem_interpolation(geo, rand, om, self._BEM_IP_THETA, neu)
 
     def _bem_axial_fields(self, omega, theta):
         """Frontfaktor der GRUNDMODE und Front-Rück-Transfer.

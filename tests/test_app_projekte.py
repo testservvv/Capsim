@@ -1423,3 +1423,56 @@ def test_gp82d_schalter_interpolation(app):
           f"aus alle; Unterschied {d:.4f} dB (180° {d180:.4f} dB); nur "
           f"gerechnete Lösungen gemerkt; Voreinstellung in beiden "
           f"Stellungen gespeichert; parallel wie seriell ({e:.0e})  OK")
+
+
+@pytest.mark.bem
+def test_gp84e_schalter_beugung(app):
+    """Gegenprobe 84 e: der Schalter „Beugung (BEM) interpolieren“ in der
+    echten App (K67 in 1D, freier Kopf): an — Hinweis mit Zahl und
+    Abweichung, eigener Ergebnisschlüssel; aus — jede Frequenz gerechnet,
+    unter dem gemeinsamen Schlüssel, ohne Hinweis, Unterschied unter
+    0,001 dB; wieder an — das vollständig gerechnete Ergebnis gilt weiter.
+    Alte Projekte ohne den Eintrag laden mit „an“; der Schalter ändert den
+    Ergebnisschlüssel nicht."""
+    if not _HAS_SCIPY:
+        pytest.skip("SciPy fehlt (BEM)")
+    A = app
+    data, _ = _projekt(A, os.path.join(
+        _WURZEL, "examples", "k67_experimentell_zwischenspalt45.json"))
+    assert "interpol_bem" not in data["params"]
+    q = dict(A.DEFAULTS, squeeze_3d=False, squeeze_2d=False, n_points=100,
+             dir_freqs=[1000])
+    assert q["interpol_bem"] is True
+    assert A._projekt_params(data)[0]["interpol_bem"] is True
+    aus = json.loads(A._projekt_json(dict(q, interpol_bem=False), ""))
+    assert A._projekt_params(aus)[0]["interpol_bem"] is False
+    key = A._ergebnis_schluessel(q)
+    assert key == A._ergebnis_schluessel(dict(q, interpol_bem=False))
+    key_ip = A._interpol_schluessel(key, False, True)
+
+    def _hinweis(at):
+        return [c.value for c in at.caption
+                if c.value.startswith("Diffraction (BEM):")]
+    at = _app_lauf(A, q)
+    assert not at.exception, [e.value for e in at.exception]
+    speicher = at.session_state["_results_cache"]
+    assert set(speicher) == {key_ip}
+    r_an, h = speicher[key_ip], _hinweis(at)
+    n = r_an["bem"]["gerechnet"]
+    assert len(h) == 1 and f" {n} frequencies computed" in h[0] and n < 60, h
+    _widget(at, "p_interpol_bem").set_value(False)
+    _lauf(at)
+    assert not at.exception and not _hinweis(at)
+    r_aus = at.session_state["_results_cache"][key]
+    assert r_aus["bem"] is None
+    d = max(float(np.max(np.abs(r_an["fr"]["amplitude_db"]
+                                - r_aus["fr"]["amplitude_db"]))),
+            float(np.max(np.abs(r_an["aux"]["level_180_db"]
+                                - r_aus["aux"]["level_180_db"]))))
+    assert 0.0 < d < 1e-3, d
+    _widget(at, "p_interpol_bem").set_value(True)
+    _lauf(at)
+    assert not _hinweis(at) and at.metric
+    print(f"Schalter Beugung: an {n} Frequenzen gerechnet, aus alle; "
+          f"Unterschied {d:.0e} dB; danach gilt das gerechnete Ergebnis in "
+          f"beiden Stellungen  OK")

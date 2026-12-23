@@ -1545,6 +1545,32 @@ TR = {
               "den Endstand gedacht, mit wenigen Frequenzpunkten. Nur mit "
               "dem 3D-Feldmodell wirksam.",
     },
+    "lbl_interpol_bem": {
+        "en": "Interpolate diffraction (BEM)",
+        "de": "Beugung (BEM) interpolieren",
+    },
+    "help_interpol_bem": {
+        "en": "On (default): the boundary element method computes some "
+              "30–80 frequencies for the head shape and interpolates the "
+              "pressure on its surface in between. It only stops when "
+              "freshly computed control frequencies agree with the "
+              "prediction to 0.01 % twice in a row; otherwise every "
+              "frequency is computed. The result applies to every capsule "
+              "with the same head, so changes to holes, gap or voltage cost "
+              "no new diffraction computation. The polar patterns are always "
+              "computed individually. Off: every frequency is computed "
+              "individually, interpolated values are never used.",
+        "de": "An (Standard): Das Randelementverfahren rechnet für die "
+              "Kopfform rund 30–80 Frequenzen und interpoliert den Druck an "
+              "ihrer Oberfläche dazwischen. Es hört erst auf, wenn frisch "
+              "gerechnete Kontrollfrequenzen zweimal nacheinander auf 0,01 % "
+              "mit der Vorhersage übereinstimmen; sonst wird jede Frequenz "
+              "gerechnet. Das Ergebnis gilt für jede Kapsel mit demselben "
+              "Kopf: Änderungen an Löchern, Spalt oder Spannung kosten keine "
+              "neue Beugungsrechnung. Die Richtdiagramme werden immer "
+              "einzeln gerechnet. Aus: Jede Frequenz wird einzeln gerechnet, "
+              "interpolierte Werte werden nie verwendet.",
+    },
     "lbl_interpol": {
         "en": "Interpolate 3D frequencies",
         "de": "3D-Frequenzen interpolieren",
@@ -1654,6 +1680,10 @@ TR = {
     "prog_fmt_offen": {
         "en": "⚙️ Computing — {label} …",
         "de": "⚙️ Berechnung — {label} …",
+    },
+    "prog_bem": {
+        "en": "Diffraction at the head (BEM)",
+        "de": "Beugung am Kopf (BEM)",
     },
     "prog_interpol_start": {
         "en": "3D field model: computing the first frequencies",
@@ -1995,6 +2025,17 @@ TR = {
         "de": "3D-Feldmodell: {n} Frequenzen aus früheren Rechnungen dieser "
               "Kapsel auf diesem Server übernommen; gerechnet wurden nur die "
               "übrigen.",
+    },
+    "cap_interpol_bem": {
+        "en": "Diffraction (BEM): {n} frequencies computed for this head "
+              "shape, the others interpolated. Deviation measured at the "
+              "last {k} control frequencies: at most {pct:.1g} %. To compute "
+              "every frequency, switch off “Interpolate diffraction (BEM)”.",
+        "de": "Beugung (BEM): {n} Frequenzen für diese Kopfform gerechnet, "
+              "die übrigen interpoliert. An den letzten {k} "
+              "Kontrollfrequenzen gemessene Abweichung: höchstens "
+              "{pct:.1g} %. Um jede Frequenz zu rechnen, „Beugung (BEM) "
+              "interpolieren“ ausschalten.",
     },
     "cap_interpol": {
         "en": "3D field model: {n} of {plan} frequencies computed, the rest "

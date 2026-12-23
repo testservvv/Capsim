@@ -415,6 +415,9 @@ _PROJEKT_FEHLWERTE = {
     # 3D-Frequenzen interpolieren (Gegenprobe 82): nur so viele rechnen,
     # bis die Kontrollfrequenzen passen. Aus: jede Frequenz einzeln.
     "interpol_3d": True,
+    # Beugung (BEM) interpolieren (Gegenprobe 84): einige Frequenzen
+    # rechnen, den Rest interpolieren. Aus: jede Frequenz einzeln.
+    "interpol_bem": True,
     # Simulation
     "n_points": 400,
     "normalize_1khz": True,
@@ -1152,6 +1155,7 @@ def _capsule_kwargs(p):
         bem_body_diameter=p.get("bem_body_dia_mm", 56.0) * 1e-3,
         bem_body_gap=p.get("bem_body_gap_mm", 15.0) * 1e-3,
         bem_body_length=p.get("bem_body_len_mm", 80.0) * 1e-3,
+        bem_interpolation=bool(p.get("interpol_bem", True)),
         squeeze_model=("3d" if p.get("squeeze_3d") else
                        ("2d" if p["squeeze_2d"] else "1d")),
         # None = automatisch eine halbe Teilung (180°/n_th)
@@ -1501,13 +1505,15 @@ def _interpoliere_3d(params, capsule, progress=None, prozesse=None):
     return dict(bericht, prozesse=w)
 
 
-def _interpol_schluessel(cache_key):
+def _interpol_schluessel(cache_key, feld=True, bem=False):
     """Ergebnisschlüssel für INTERPOLIERTE Ergebnisse. Vollständig
     gerechnete liegen unter ``cache_key`` und gelten in beiden
     Schalterstellungen; interpolierte nie bei ausgeschalteter
-    Interpolation."""
-    return json.dumps(dict(json.loads(cache_key), interpoliert=True),
-                      sort_keys=True)
+    Interpolation. ``feld``: 3D-Feld (Gegenprobe 82), ``bem``: Beugung
+    (Gegenprobe 84)."""
+    art = {k: True for k, an in (("interpoliert", feld),
+                                 ("interpoliert_bem", bem)) if an}
+    return json.dumps(dict(json.loads(cache_key), **art), sort_keys=True)
 
 
 def compute_results(cache_key, capsule, progress=None):
@@ -1549,6 +1555,10 @@ def compute_results(cache_key, capsule, progress=None):
     # Phasenschiebers (Superposition q = a·p_front + b·p_rück).
     _tick(0, tr("prog_fr"))
     f = _fr_raster(n_pts)
+    if capsule.bem_interpolation:
+        _tick(0, tr("prog_bem"))
+        capsule.beugung_vorbereiten(f)
+        _tick(0, tr("prog_fr"))
     H = np.empty(n_pts, dtype=complex)
     H90 = np.empty(n_pts, dtype=complex)
     H180 = np.empty(n_pts, dtype=complex)
@@ -1626,7 +1636,7 @@ def compute_results(cache_key, capsule, progress=None):
             noise = None
     _tick(1, tr("prog_noise"))
     result = {"fr": fr, "di": di, "aux": aux, "sens_1k": sens_1k,
-              "delay": delay, "noise": noise}
+              "delay": delay, "noise": noise, "bem": capsule.bem_bericht}
     store[cache_key] = result
     while len(store) > _RESULTS_CACHE_MAX:
         store.pop(next(iter(store)))
@@ -1636,14 +1646,14 @@ def compute_results(cache_key, capsule, progress=None):
 def _ergebnis_schluessel(params):
     """Cache-Schlüssel: alle Parameter, die Physik oder berechnete Daten
     ändern. Reine Darstellungsoptionen (Normierungs-Toggle) bleiben
-    draußen, damit ihr Umschalten keine Neuberechnung auslöst, ebenso der
+    draußen, damit ihr Umschalten keine Neuberechnung auslöst, ebenso die
     Schalter der Interpolation (s. _interpol_schluessel). Die Typen
     folgen DEFAULTS: liefert ein Widget derselben Einstellung einmal 400
     und einmal 400.0 (je nach Streamlit-Version), bleibt der Schlüssel
     gleich — sonst träfe die gespeicherte Voreinstellung nicht."""
     key_params = {}
     for k, v in params.items():
-        if k in ("normalize_1khz", "interpol_3d"):
+        if k in ("normalize_1khz", "interpol_3d", "interpol_bem"):
             continue
         if k in _RING_PREFIX:
             v = [_ringzeile(*z) for z in v]
@@ -2319,6 +2329,9 @@ with st.sidebar:
                       help=tr("help_bem_gap"))
                 _zahl("bem_body_len_mm", tr("lbl_bem_len"), step=5.0,
                       help=tr("help_bem_len"))
+            st.toggle(tr("lbl_interpol_bem"), key="p_interpol_bem",
+                      help=tr("help_interpol_bem"),
+                      disabled=not st.session_state["p_diffraction_on"])
             st.caption(tr("cap_bem") if _k67 else tr("cap_bem_front"))
 
     # ---------------- Spaltfilm-Modell -----------------------------------
@@ -2429,9 +2442,13 @@ def _hauptbereich():
         _interpol = (bool(params["interpol_3d"])
                      and capsule.squeeze_model == "3d"
                      and type(capsule) is MicrophoneCapsule)
-        if (_interpol and _cache_key not in
+        # ebenso die Beugung (BEM, Gegenprobe 84); beide Schalter
+        # unterscheiden den Schlüssel
+        _ip_bem = (bool(params["interpol_bem"]) and capsule.include_diffraction
+                   and capsule.axial_body_model == "bem")
+        if ((_interpol or _ip_bem) and _cache_key not in
                 _session_store("_results_cache")):
-            _rechen_key = _interpol_schluessel(_cache_key)
+            _rechen_key = _interpol_schluessel(_cache_key, _interpol, _ip_bem)
         if _rechen_key not in _session_store("_results_cache"):
             if capsule.squeeze_model == "3d":
                 capsule.interpolation_3d_verwerfen()
@@ -2483,7 +2500,8 @@ def _hauptbereich():
             if _interpol:
                 _bericht = _interpoliere_3d(params, capsule, _show_progress)
                 if _bericht["interpoliert"] == 0:   # alles gerechnet
-                    _rechen_key = _cache_key
+                    _rechen_key = (_interpol_schluessel(
+                        _cache_key, False, True) if _ip_bem else _cache_key)
                 _session_store("_interpol_bericht")[_rechen_key] = _bericht
             else:
                 _parallel, _prozesse = _vorrechnen_3d(params, capsule,
@@ -2530,6 +2548,10 @@ def _hauptbereich():
     elif _bericht is not None and _bericht["plan"] >= capsule._INTERPOL_MIN \
             and _bericht.get("versucht"):
         st.info(tr("info_interpol_failed", plan=_bericht["plan"]))
+    _bem = _res.get("bem")
+    if _bem is not None:
+        st.caption(tr("cap_interpol_bem", n=_bem["gerechnet"],
+                      k=_bem["kontrollen"], pct=100.0 * _bem["fehler"]))
 
     # Werte außerhalb ihres Feldbereichs (geladenes Projekt, abhängige
     # Grenze): geklemmt und gerechnet, aber nie stillschweigend (s. _BEREICH).

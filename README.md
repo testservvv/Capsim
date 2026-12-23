@@ -760,9 +760,6 @@ Messungen der realen Kapsel.
     Beispielkapseln (25–140). An der Voreinstellung lag sie zu niedrig
     (28 s geschätzt, 45 s gebraucht: vier Prozesse teilen sich die
     Speicherbandbreite, und ihr Start zählt nicht mit).
-  - **Außenfeld (BEM) im langen Plan:** mit Interpolation braucht es an
-    der Voreinstellung schon ein Drittel der Rechenzeit (~27 von 76 s,
-    samt Auswertung).
   - **Speicherbedarf vor der ersten 3D-Frequenz** nur als Spanne (etwa
     Faktor 2, aus dem Füllgesetz, Gegenprobe 80); erst die erste
     Frequenz zählt ihn. In der Streamlit Cloud kann die App deshalb
@@ -992,7 +989,7 @@ Randelementverfahren** (m = 0) auf der tatsächlichen Kontur
 Parameter `bem_body_*`, GUI-Felder; ⌀ 0 = freier Kopf). Direkte
 Kirchhoff-Helmholtz-Kollokation mit verrundeten Kanten, Diagonale aus
 der statischen Raumwinkel-Identität, CHIEF-Punkte gegen irreguläre
-Frequenzen; Membranmittelwerte sind exakte m=0-Projektionen.
+Frequenzen (seit Gegenprobe 84 24 je Körper); Membranmittelwerte sind exakte m=0-Projektionen.
 **Validiert gegen beide exakten Referenzen** (Gegenprobe 21):
 Kugelkontur trifft die Morse-Reihe und Sphäroidkontur die
 Sphäroid-Reihe auf < 2·10⁻⁴. Ergebnis für die K67 (56-mm-Körper):
@@ -3923,6 +3920,65 @@ größerer Membranspalt, aus 53 pF bei 0 V 67 statt 59 µm.
   Lochradius, ist ihr Beitrag nur genähert.
 - Ältere Zahlen für C0, Pull-in und Empfindlichkeit in anderen
   Abschnitten sind Schnappschüsse von vor dieser Änderung.
+
+### Beugung (BEM): irreguläre Frequenzen und Interpolation (Gegenprobe 84)
+
+In 1D und 2D ging fast die ganze Rechenzeit in die Beugung: Je Frequenz
+baut das Randelementverfahren eine Matrix auf (K67 frei 0,07 s, mit
+Mikrofonkörper 0,7 s). Mit 400 Punkten sind es 598 Frequenzen, denn die
+Modellgrenze der Homogenisierung (64) und die Rauschverfeinerung (~128)
+liegen nicht auf dem Raster.
+
+**Dabei gefunden: ein Fehler der BEM.** Bei den Eigenfrequenzen des
+INNENRAUMS der Kontur ist die Randintegralgleichung nicht eindeutig.
+Dagegen stehen Kontrollpunkte im Inneren (CHIEF). Es waren zu wenige,
+und sie lagen auf Knotenflächen. Auf ~0,1 % Breite entstanden falsche
+Spitzen: K67 mit Körper Ø 56 mm bei 9784 Hz Rückdruck +7 dB,
+4134-Geometrie bei 22 969 Hz Frontdruck +1,6 dB. Jetzt sind es 24
+gestreute Punkte je Körper mit zehnfachem Gewicht. Der Sprung sinkt von
+3,56 auf 0,002 des einfallenden Drucks. Der Rest gegen ein dreifach
+feineres Netz ist an sechs Frequenzen derselbe wie mit 96 Punkten, er
+kommt also vom Netz.
+
+**Interpolation (`_bem_interpolation`).** Der Druck an der Kopf-
+oberfläche ist eine glatte Funktion der Frequenz. Eine rationale Funktion
+(AAA, wie in Gegenprobe 82) beschreibt ihn für 0/90/180° aus 24–84
+gerechneten Frequenzen. Sie gehört zur Kopfform und zum ganzen Band
+(10 Hz–25 kHz), nicht zum Raster: Jede Kapsel mit demselben Kopf nutzt
+sie mit. Interpoliert wird (u − 1)/(jk), weil die Niere im Tiefton von
+der kleinen Druckdifferenz lebt. Fertig ist sie, wenn frische
+Kontrollfrequenzen zweimal nacheinander auf 10⁻⁴ passen; an Polen dicht
+an der Frequenzachse wird eigens geprüft. Gelingt es mit 120 Frequenzen
+nicht, wird jede gerechnet. Richtdiagramme werden immer einzeln
+gerechnet. Der Schalter „Beugung (BEM) interpolieren“ (Standard: an)
+steht bei den Körpermaßen; im Modell ist `bem_interpolation=False`
+Vorgabe. Die gespeicherte Voreinstellung ist vollständig gerechnet.
+
+**Schnellerer Matrixaufbau** (auch ohne Interpolation): reelle Rechnung
+in kleinen Blöcken, 2–3-mal so schnell, Abweichung 10⁻¹³.
+
+| App-Rechnung in 2D, 400 Punkte, ein Kern | vorher | aus | an |
+|---|---|---|---|
+| K67 frei | 39,5 s | 27,5 s | 5,6 s |
+| K67 mit Körper Ø 56 mm | ~7 min (hochgerechnet) | – | 32 s |
+
+Die Voreinstellung in 3D (feines Gitter, 4 Prozesse, beide
+Interpolationen) braucht 49 statt 76 s.
+
+**Geprüft (Gegenprobe 84):** a) glatter Verlauf an zwei Innenraum-
+Eigenfrequenzen, mit den alten Punkten Sprung; b) Matrix gegen den Kern
+in Lehrbuchform; c) Empfindlichkeit bei 0/90/180° interpoliert gegen
+einzeln an drei Köpfen, höchstens 2·10⁻⁷ (Grenze 10⁻⁴); d) aus ist
+bitgleich zur frischen Rechnung, Rückfall auf jede Frequenz; e) der
+Schalter in der App.
+
+**Verschoben** haben sich durch die neuen Innenpunkte acht Stand-Werte
+um höchstens 0,4 %; drei liegen damit etwas weiter von der Messung
+(größte: Gegenprobe 64, RMS gegen NBS 0,531 → 0,533 dB).
+
+**Offen:** das Netz. Gegen ein dreifach feineres liegt der Druck an der
+K67 mit Körper bis 20 kHz 1–2 % daneben, bei 23,7 kHz 8 %. Ein feineres
+Netz verschiebt alle Werte mit BEM-Körper und ist nicht umgesetzt.
 
 ## Verlustmechanismen (vollständig erfasst)
 

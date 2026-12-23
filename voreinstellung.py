@@ -280,7 +280,9 @@ def erzeugen(datei=DATEI):
     import warnings
     warnings.simplefilter("ignore")
     import app as A
-    p = dict(A.DEFAULTS)
+    # die Beugung ebenso vollständig (Gegenprobe 84); der Schalter steht
+    # nicht im Schlüssel
+    p = dict(A.DEFAULTS, interpol_bem=False)
     schluessel = A._ergebnis_schluessel(p)
     abdruck = fingerabdruck(schluessel, A._VOREINSTELLUNG_FUNKTIONEN)
     t0 = time.time()
