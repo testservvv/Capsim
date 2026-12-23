@@ -84,7 +84,7 @@
   "art": "stand"
  },
  "gp18.f_h_debenham": {
-  "wert": 3094.470512666319,
+  "wert": 3094.470512659712,
   "einheit": "Hz",
   "text": "interne Resonanz Debenham (Freistich)",
   "test": "tests/test_grundlagen.py::test_gp18_angle_responses_helmholtz_frequenz",
@@ -259,14 +259,14 @@
   "art": "stand"
  },
  "gp26.flach_gegen_kalotte_7k": {
-  "wert": 3.6618010166393633,
+  "wert": 3.661801016639361,
   "einheit": "dB",
   "text": "flache Stirnfläche gegen Kalotte bei 7 kHz",
   "test": "tests/test_beugung_bem.py::test_gp26_bem_frontfaktor_exakter_druckstau_der",
   "art": "stand"
  },
  "gp26.flach_gegen_kalotte_9k": {
-  "wert": 4.303473454479834,
+  "wert": 4.303473454479832,
   "einheit": "dB",
   "text": "flache Stirnfläche gegen Kalotte bei 9 kHz",
   "test": "tests/test_beugung_bem.py::test_gp26_bem_frontfaktor_exakter_druckstau_der",
@@ -360,14 +360,14 @@
   "toleranz": 0.15
  },
  "gp38.rms_2d_4134_db": {
-  "wert": 2.0094201254171824,
+  "wert": 2.009420125421736,
   "einheit": "dB",
   "text": "2D gegen Fig. 6, Amplitude (Prüfling gedämpfter)",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
   "art": "stand"
  },
  "gp38.rms_2d_4134_grad": {
-  "wert": 6.664291543211485,
+  "wert": 6.664291542970025,
   "einheit": "°",
   "text": "2D gegen Fig. 6, Phase",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
@@ -383,7 +383,7 @@
   "toleranz": 0.05
  },
  "gp38.spaltwiderstand_4134_makro": {
-  "wert": -0.23146814963306384,
+  "wert": -0.23146814998608778,
   "einheit": "",
   "text": "R/R(Tab. II) − 1 (Tab. II: Zuckerwars Näherung)",
   "test": "tests/test_referenzen.py::test_gp38_externe_referenz_b_k_4134",
@@ -397,7 +397,7 @@
   "art": "stand"
  },
  "gp41.rest_90grad_14k": {
-  "wert": 4.2482438874344455,
+  "wert": 4.4142691814872395,
   "einheit": "dB",
   "text": "Off-Axis-Rest 90°/14 kHz gegen Fig. 6",
   "test": "tests/test_beugung_bem.py::test_gp41_bem_frontfaktor_der_flachen_stirnflache",
@@ -406,7 +406,7 @@
   "toleranz": 0.15
  },
  "gp41.rest_90grad_rms": {
-  "wert": 3.471060016971057,
+  "wert": 3.439291307752944,
   "einheit": "dB",
   "text": "90° mit einer Mode gegen Fig. 6 (RMS)",
   "test": "tests/test_beugung_bem.py::test_gp41_bem_frontfaktor_der_flachen_stirnflache",
@@ -487,7 +487,7 @@
   "art": "stand"
  },
  "gp52.r3d_zu_r2d_lochkreis": {
-  "wert": 1.003684285754255,
+  "wert": 1.0036842838222386,
   "einheit": "",
   "text": "Filmwiderstand 3D/2D, B&K 4134, erzwungene Form",
   "test": "tests/test_feld3d.py::test_gp52_hochtonuberschuss_des_3d_losers_aufgeklart",
@@ -764,28 +764,28 @@
   "art": "stand"
  },
  "gp64.max_bem_gegen_nbs": {
-  "wert": 0.7474882177345368,
+  "wert": 0.7755770867000251,
   "einheit": "dB",
   "text": "größte Abweichung BEM-Stab gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp64.max_kugel_gegen_nbs": {
-  "wert": 3.8055180202893784,
+  "wert": 3.805518020285972,
   "einheit": "dB",
   "text": "größte Abweichung Kugel gegen NBS",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp64.reziprok_gegen_j0_20k": {
-  "wert": -0.015302122978350064,
+  "wert": -0.015302122978351996,
   "einheit": "dB",
   "text": "Frontfaktor reziprokes 3D-Gewicht gegen J0, 20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp64.rms_bem_gegen_nbs": {
-  "wert": 0.5099655916802394,
+  "wert": 0.5175481701558369,
   "einheit": "dB",
   "text": "Freifeldkorrektur BEM-Stab gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
@@ -794,14 +794,14 @@
   "toleranz": 0.05
  },
  "gp64.rms_kugel_gegen_nbs": {
-  "wert": 2.2522129616282736,
+  "wert": 2.2522129616269306,
   "einheit": "dB",
   "text": "Freifeldkorrektur Kugel gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp65.last_20khz_2d": {
-  "wert": -0.29196452396099115,
+  "wert": -0.2919645239575844,
   "einheit": "dB",
   "text": "Strahlungslast im Druckgang, B&K 4134, 20 kHz (2D)",
   "test": "tests/test_beugung_bem.py::test_gp65_strahlungslast_im_druckgang",
@@ -934,7 +934,7 @@
   "art": "stand"
  },
  "gp86c.bk4134_rauschen_2d": {
-  "wert": 18.679436049885812,
+  "wert": 18.679436049928583,
   "einheit": "dB(A)",
   "text": "Eigenrauschen B&K 4134 in 2D (COMSOL 18,7)",
   "test": "tests/test_rauschen_3d.py::test_gp86c_bk4134",
@@ -945,6 +945,20 @@
   "einheit": "dB(A)",
   "text": "Eigenrauschen B&K 4134 in 3D (COMSOL 18,7)",
   "test": "tests/test_rauschen_3d.py::test_gp86c_bk4134",
+  "art": "stand"
+ },
+ "gp87f.debenham_stereo_condenser_3d_wirkung": {
+  "wert": 0.7024898845091192,
+  "einheit": "dB",
+  "text": "",
+  "test": "tests/test_strahlungslast.py::test_gp87f_kette_folgt_3d",
+  "art": "stand"
+ },
+ "gp87f.k103_bauform_demo_3d_wirkung": {
+  "wert": 0.09702517133158356,
+  "einheit": "dB",
+  "text": "",
+  "test": "tests/test_strahlungslast.py::test_gp87f_kette_folgt_3d",
   "art": "stand"
  }
 }

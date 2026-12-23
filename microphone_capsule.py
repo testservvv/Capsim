@@ -271,13 +271,16 @@ class _BemRand(dict):
     def __init__(self):
         super().__init__()
         self.k0 = None
+        self.quellen = None          # s. _bem_quellen
         self.interpol = None         # s. _bem_interpolation
         self.bytes = 0
 
     def setze(self, schluessel, u):
+        # der erste Wert bleibt: mit einer anderen Zahl rechter Seiten
+        # fällt dieselbe Lösung in der letzten Stelle anders aus
         if schluessel not in self:
             self.bytes += u.nbytes
-        self[schluessel] = u
+            self[schluessel] = u
 
 
 # Konturfingerabdruck -> _BemRand, zuletzt benutzte Kontur am Ende;
@@ -286,7 +289,7 @@ _BEM_RAND = {}
 _BEM_RAND_MAX = 64_000_000
 
 
-def _bem_randspeicher(netz, chief, cphi, wphi):
+def _bem_randspeicher(netz, chief, cphi, wphi, quellen=()):
     """Speicher der Randlösungen für diese Kontur (Gegenprobe 74).
 
     Die BEM-Randlösung hängt nur an der Kontur (Netzpunkte, Normalen,
@@ -296,12 +299,14 @@ def _bem_randspeicher(netz, chief, cphi, wphi):
     oder anderer Folie, aber demselben Kopf und Körper findet die
     Lösungen einer früheren wieder (der Membranspalt geht bei der
     Doppelmembran über die Kopflänge in die Kontur ein); eine injizierte
-    Kontur (Gegenproben 21/26/44) hat ihren eigenen Speicher."""
+    Kontur (Gegenproben 21/26/44) hat ihren eigenen Speicher.
+    ``quellen``: Zahlen, an denen das von den Membranen abgestrahlte Feld
+    hängt (Radius, Polynome, Zahl der Membranen; Gegenprobe 87)."""
     h = hashlib.sha256()
     for k in ("r", "z", "nr", "nz", "ds"):
         h.update(k.encode())
         h.update(np.ascontiguousarray(netz[k], dtype=float).tobytes())
-    for teil in (chief, cphi, wphi, [C_AIR]):
+    for teil in (chief, cphi, wphi, [C_AIR, *quellen]):
         h.update(np.ascontiguousarray(teil, dtype=float).tobytes())
     schluessel = h.hexdigest()
     eintrag = _BEM_RAND.pop(schluessel, None)
@@ -1365,13 +1370,18 @@ def _aaa_anpassen(z, F, m_max=None, tol=1e-12, norm=None):
     relativ gewichteten Loewner-Matrix aller Funktionen. Höchstens
     ``m_max`` Stützstellen (Vorgabe: so viele, wie die übrigen Stellen
     bestimmen). ``norm``: Bezug der Abweichung je Stelle (M Werte) statt
-    des Betrags jeder einzelnen Funktion. Rückgabe (z_j, F_j, w_j)."""
+    des Betrags jeder einzelnen Funktion; die Loewner-Matrix entsteht dann
+    aus höchstens M orthogonalen Kombinationen der Funktionen (dieselben
+    Singulärwerte und rechten Singulärvektoren, viel weniger Zeilen). Rückgabe (z_j, F_j, w_j)."""
     M, p = F.shape
     if norm is None:
         Fs = F / np.max(np.abs(F), axis=0)
         betrag = np.abs(Fs)
     else:
         Fs, betrag = F, np.asarray(norm)[:, None]
+    Fl = Fs
+    if norm is not None and p > M:
+        Fl = np.linalg.qr(Fs.T, mode="r").T         # Fs = Fl·Qᵀ
     grenze = max(1, (M * p) // (p + 1))
     grenze = grenze if m_max is None else max(1, min(grenze, m_max))
     frei = np.ones(M, dtype=bool)
@@ -1387,7 +1397,7 @@ def _aaa_anpassen(z, F, m_max=None, tol=1e-12, norm=None):
         stuetz.append(j)
         frei[j] = False
         C = 1.0 / (z[frei][:, None] - z[stuetz][None, :])
-        L = ((Fs[frei][:, None, :] - Fs[stuetz][None, :, :])
+        L = ((Fl[frei][:, None, :] - Fl[stuetz][None, :, :])
              * C[:, :, None] / betrag[frei][:, None, :])
         L = L.transpose(0, 2, 1).reshape(-1, len(stuetz))
         # kleinster Singulärvektor über R der QR-Zerlegung (L ist hoch
@@ -1428,12 +1438,22 @@ def _aaa_pole(anpassung):
     return pole[np.isfinite(pole)]
 
 
+# Die Anpassung an 3D-Lösungen endet drei Größenordnungen unter der
+# Fehlergrenze der Interpolation. Genauer angepasst folgt sie der Rundung
+# der Feldlösungen (~1e-8) und bekommt Pol-Nullstellen-Paare zwischen den
+# Stützstellen: an der Voreinstellung sprang der gemessene Fehler mit
+# 1e-12 noch bei 156 gerechneten Frequenzen auf 1e-2 zurück, mit 1e-6
+# genügen je nach Startfrequenz 72 bis 97 (Gegenprobe 87).
+_AAA_TOL_3D = 1e-6
+
+
 def _aaa_zwei_grade(z, idx, F):
     """Anpassung an F auf z[idx], ausgewertet auf ganz z, und je Stelle
     die relative Abweichung zu einer Anpassung mit zwei Stützstellen
     weniger als Fehlerschätzung (0 an den gerechneten Stellen)."""
-    voll = _aaa_anpassen(z[idx], F)
-    klein = _aaa_anpassen(z[idx], F, m_max=len(voll[0]) - 2)
+    voll = _aaa_anpassen(z[idx], F, tol=_AAA_TOL_3D)
+    klein = _aaa_anpassen(z[idx], F, m_max=max(1, len(voll[0]) - 2),
+                          tol=_AAA_TOL_3D)
     R = _aaa_auswerten(voll, z)
     with np.errstate(divide="ignore", invalid="ignore"):
         e = np.max(np.abs(R - _aaa_auswerten(klein, z)) / np.abs(R), axis=1)
@@ -4400,11 +4420,10 @@ class MicrophoneCapsule:
         also keineswegs "vernachlässigbar klein": |Z_rad| liegt in der
         Größenordnung von |Z_mem| selbst.
 
-        VERBLEIBENDE NÄHERUNG (bewusst, dokumentiert): die unendliche
-        Schallwand. Die reale Kapsel sitzt auf einer endlichen Scheibe;
-        exakt lieferte das der BEM über die Reziprozität von Streu- und
-        Strahlungsproblem. Der Unterschied ist zweiter Ordnung gegenüber
-        dem hier behobenen Asymptotenfehler.
+        GELTUNG: die unendliche Schallwand. Mit dem Körpermodell BEM
+        rechnet das Modell stattdessen die Last auf dem wirklichen Körper
+        (_strahlungsmatrix, Gegenprobe 87); der Kolben bleibt für das
+        Kugel- und Sphäroidmodell und ohne Beugung.
         """
         omega = np.asarray(omega, dtype=float)
         Z0 = RHO0 * C_AIR / self.S_mem
@@ -4452,8 +4471,17 @@ class MicrophoneCapsule:
         an = (self.pressure_radiation_load if druckfeld
               else self._front_rad_on())
         if an:
-            return self._radiation_impedance_membrane(omega)
+            return self._strahlungslast(omega)[0].reshape(omega.shape)
         return np.zeros(omega.shape, dtype=complex)
+
+    def _strahlung_gegen(self, omega):
+        """Gegenseitige Strahlungsimpedanz von Vorder- und Rückseite der
+        Kapsel über die Außenluft (Gegenprobe 87); null bei dichter
+        Rückseite und ohne BEM-Körper."""
+        omega = np.atleast_1d(np.asarray(omega, dtype=float))
+        if not (self.rear_open and self._strahlung_bem()):
+            return np.zeros(omega.size, dtype=complex)
+        return self._strahlungslast(omega)[2]
 
     def _higher_mode_branches(self):
         """Akustische (M_A, C_A) der HÖHEREN (0,m)-Membranmoden, m >= 2.
@@ -5844,7 +5872,10 @@ class MicrophoneCapsule:
         geo = self._bem_geometry()
         netz = geo["netz"]
         cphi, wphi = self._bem_phi_quad()
-        rand = _bem_randspeicher(netz, geo["chief"], cphi, wphi)
+        rand = _bem_randspeicher(
+            netz, geo["chief"], cphi, wphi,
+            (self.a_mem, self._STRAHLUNG_POLYNOME,
+             2 if self.architecture == "dual_diaphragm" else 1))
         if "_K0" not in geo:
             if rand.k0 is None:
                 x, z = netz["r"], netz["z"]
@@ -5860,9 +5891,11 @@ class MicrophoneCapsule:
         self._bem_solid_angle_residual = geo["_K0"]["rest"]
         return geo, rand
 
-    def _bem_loesen(self, geo, rand, om, theta):
+    def _bem_loesen(self, geo, rand, om, theta, last=False):
         """Randlösung u (N × Nθ) EINER Frequenz rechnen und in ``rand``
-        ablegen. Braucht den statischen Kern geo["_K0"]."""
+        ablegen. Braucht den statischen Kern geo["_K0"]. ``last``: auch das
+        von den Membranen abgestrahlte Feld (weitere rechte Seiten
+        derselben Matrix, s. _strahlungsmatrix), unter (ω, "last")."""
         from scipy.special import j0 as _bessel_j0
         netz, k0 = geo["netz"], geo["_K0"]
         cphi, wphi = self._bem_phi_quad()
@@ -5884,6 +5917,10 @@ class MicrophoneCapsule:
                                                 k0["nah_innen"], cphi,
                                                 wphi)])
         b = np.vstack([_pinc(x, z), w * _pinc(cr, cz)])
+        if last:
+            V, V_glatt, B = self._bem_einfachschicht(geo, rand, k)
+            V[N:] *= w
+            b = np.hstack([b, V])
         # LAPACK setzt auf manchen Plattformen (Apple Accelerate)
         # Gleitkomma-Flags, die numpy erst beim NÄCHSTEN ufunc meldet —
         # als "divide by zero encountered in matmul" mitten in der
@@ -5897,7 +5934,238 @@ class MicrophoneCapsule:
                     kond=np.linalg.cond(A))
         for j, th in enumerate(theta):
             rand.setze((float(om), float(th)), u[:N, j].copy())
-        return u[:N]
+        if last:
+            rand.setze((float(om), "last"), np.concatenate(
+                [(u[:geo["n_head"], len(theta):] - V_glatt).ravel(),
+                 B.ravel()]))
+        return u[:N, :len(theta)]
+
+    # ------------------------------------------------------------------
+    # STRAHLUNGSLAST DER MEMBRAN AUF DEM KÖRPER (Gegenprobe 87)
+    #
+    # Schwingt die Membran mit der Normalschnelle v auf dem sonst starren
+    # Körper, erfüllt der Oberflächendruck dieselbe Randintegralgleichung
+    # wie bei der Beugung, nur mit anderer rechter Seite:
+    #
+    #     (½ − K)·p = −iωρ0·V[v],    V[v](x) = ∫ v(y)·G(x, y) dS
+    #
+    # (e^{−iωt}, G = e^{ikR}/4πR). Die Schnelle wird in Legendre-Polynome
+    # φ_m = P_m(2(r/a)² − 1) entwickelt, orthogonal auf der Kreisscheibe
+    # mit ∫φ_m² dS = πa²/(2m + 1); φ_0 = 1 ist der Kolben.
+    #
+    # Auf der ebenen Stirnfläche verschwindet der Doppelschichtkern: dort
+    # ist p = −iωρ0·(2·V[v] + Rest), 2·V[v] das Rayleigh-Integral der
+    # unendlichen Schallwand und der Rest glatt (er kommt von Kanten und
+    # Mantel). Nur der Rest geht über das Netz; das Rayleigh-Integral wird
+    # an eigenen Knoten über die Membran projiziert. Über das Netz allein
+    # wären die Diagonalen von φ_4 und φ_5 um 10–30 % falsch: dessen
+    # Abschnitte sind für den glatten Beugungsdruck bemessen.
+    # ------------------------------------------------------------------
+    _STRAHLUNG_POLYNOME = 6
+
+    @classmethod
+    def _strahlung_polynome(cls, r, a):
+        """φ_m(r), Form (M, len(r)), null außerhalb des Membranradius a."""
+        r = np.asarray(r, dtype=float)
+        phi = np.polynomial.legendre.legvander(
+            2.0 * np.minimum(r / a, 1.0) ** 2 - 1.0,
+            cls._STRAHLUNG_POLYNOME - 1).T
+        return np.where(r <= a * (1.0 + 1e-9), phi, 0.0)
+
+    def _bem_quellen(self, geo, rand):
+        """Quadratur der Einfachschicht über die Membranscheiben, einmal je
+        Kontur: je Scheibe Quellknoten für jeden Aufpunkt (Netz- und
+        Innenpunkte, für die vordere auch Projektionsknoten auf ihr), zum Aufpunkt hin abgestuft (der Kern ist dort
+        logarithmisch singulär), und der statische Anteil (vollständiges
+        elliptisches Integral, exakt in φ)."""
+        if rand.quellen is not None:
+            return rand.quellen
+        from scipy.special import ellipkm1
+        a, zf = self.a_mem, 0.5 * self._bem_head_len
+        cr, cz = np.array(geo["chief"], dtype=float).T
+        x = np.concatenate([geo["netz"]["r"], cr])
+        z = np.concatenate([geo["netz"]["z"], cz])
+        xg, wg = np.polynomial.legendre.leggauss(8)
+        xg, wg = 0.5 * (xg + 1.0), 0.5 * wg
+        r_p, w_p = np.polynomial.legendre.leggauss(32)
+        r_p, w_p = 0.5 * a * (r_p + 1.0), 0.5 * a * w_p
+        x = np.concatenate([x, r_p])
+        z = np.concatenate([z, np.full(r_p.size, zf)])
+        M = self._STRAHLUNG_POLYNOME
+        # (2i + 1)/(πa²)·φ_i·dS an den Projektionsknoten
+        proj = ((2.0 * np.arange(M) + 1.0)[:, None] / a**2
+                * self._strahlung_polynome(r_p, a) * 2.0 * r_p * w_p)
+        n_h = geo["n_head"]
+        scheiben = []
+        for z0 in ((zf, -zf) if self.architecture == "dual_diaphragm"
+                   else (zf,)):
+            if z0 < 0.0:
+                x, z = x[:-r_p.size], z[:-r_p.size]
+            eben = np.abs(geo["netz"]["z"][:n_h] - z0) < 1e-9
+            r_q, w_q, ziel = [], [], []
+            for i in range(x.size):
+                kn = list(np.linspace(0.0, a, 5))
+                nahe = min(x[i], a)
+                if np.hypot(x[i] - nahe, z[i] - z0) < 0.25 * a:
+                    stufen = 0.25 ** np.arange(1, 9)
+                    kn += [nahe, *(nahe * (1.0 - stufen)),
+                           *(nahe + (a - nahe) * stufen)]
+                kn = np.unique(np.round(kn, 12))
+                b = np.diff(kn)
+                r_q.append((kn[:-1, None] + b[:, None] * xg).ravel())
+                w_q.append((b[:, None] * wg).ravel())
+                ziel.append(np.full(r_q[-1].size, i))
+            start = np.cumsum([0] + [q.size for q in r_q[:-1]])
+            r_q, w_q, ziel = map(np.concatenate, (r_q, w_q, ziel))
+            gew = (r_q * w_q)[:, None] * self._strahlung_polynome(r_q, a).T
+            dz2, xz = (z[ziel] - z0) ** 2, x[ziel]
+            A2 = (xz + r_q) ** 2 + dz2
+            m1 = np.maximum(((xz - r_q) ** 2 + dz2) / A2, 1e-300)
+            stat = np.add.reduceat(
+                (ellipkm1(m1) / (np.pi * np.sqrt(A2)))[:, None] * gew,
+                start, axis=0)
+            scheiben.append((xz, dz2, r_q, gew, start, stat, eben))
+        rand.quellen = (scheiben, proj)
+        return rand.quellen
+
+    def _bem_einfachschicht(self, geo, rand, k):
+        """(V, V_g, B): V[φ_m] an Netz- und Innenpunkten, Spalten φ_0…
+        φ_{M−1} der Frontmembran, bei der Doppelmembran dann die der
+        Rückmembran; V_g = 2·V an den Netzpunkten des Kopfs in der Ebene
+        der jeweiligen Membran (sonst 0) und B seine genaue Projektion
+        (i, j) auf die Polynome."""
+        # Rest e^{ikR} − 1 ist glatt: Gauß-Knoten in t mit φ = π·t²
+        # (R hat bei φ = 0 nahe dem Aufpunkt einen Knick)
+        t, w_t = np.polynomial.legendre.leggauss(24)
+        t = 0.5 * (t + 1.0)
+        cphi, wphi = np.cos(np.pi * t**2), 2.0 * np.pi * t * w_t
+        spalten = []
+        scheiben, proj = self._bem_quellen(geo, rand)
+        for xz, dz2, r_q, gew, start, stat, _ in scheiben:
+            dyn = np.empty(r_q.size, dtype=complex)
+            for b in range(0, r_q.size, 512):
+                q = slice(b, b + 512)
+                R = np.sqrt(np.maximum(
+                    (dz2[q] + xz[q] ** 2 + r_q[q] ** 2)[:, None]
+                    - 2.0 * (xz[q] * r_q[q])[:, None] * cphi, 1e-30))
+                # (e^{ikR} − 1)/R = 2i·sin(kR/2)/R·e^{ikR/2}
+                dyn[q] = (2j * np.sin(0.5 * k * R) / R
+                          * np.exp(0.5j * k * R)) @ wphi
+            spalten.append(stat + np.add.reduceat(
+                (dyn / (4.0 * np.pi))[:, None] * gew, start, axis=0))
+        n_p = proj.shape[1]
+        B = 2.0 * proj @ spalten[0][-n_p:]
+        spalten[0] = spalten[0][:-n_p]
+        glatt = [2.0 * np.where(sch[-1][:, None], v[:geo["n_head"]], 0.0)
+                 for sch, v in zip(scheiben, spalten)]
+        return np.hstack(spalten), np.hstack(glatt), B
+
+    def _strahlung_bem(self):
+        """Trägt die Membran die Strahlungslast des BEM-Körpers? Sonst
+        (Kugel-/Sphäroidmodell, ohne Beugung) die des Kolbens in
+        unendlicher Schallwand."""
+        return bool(self.include_diffraction and _HAS_SCIPY
+                    and self.axial_body_model == "bem"
+                    and "n_head" in self._bem_geometry())
+
+    def _strahlungsmatrix(self, omega, einzeln=False):
+        """Akustische Strahlungsmatrix Z (Nω × P × P, e^{+jωt}) der Membran
+        auf dem BEM-Körper: Druckamplitude des Polynoms i je Volumenfluss
+        q_j = ∫φ_j·v dS (auswärts), so dass p = Σ a_i·φ_i auf der Membran
+        und a = Z·q. Z ist symmetrisch (Reziprozität) und Re(q^H·Z·q) die
+        abgestrahlte Leistung.
+
+        Anschlüsse: φ_0…φ_{M−1} der Frontmembran; bei der Doppelmembran
+        φ_0…φ_{M−1} der Rückmembran; bei einer Ein-Membran-Kapsel mit
+        offener Rückseite der Rückeinlass (nur die Kopplung zur Membran;
+        seine Eigenlast steckt schon in der Rückkette).
+
+        ``einzeln``: jede Frequenz selbst rechnen, nichts aus der
+        Interpolation der Randlösung (für 3D-Lösungen: sie gelten in beiden
+        Schalterstellungen als gerechnet)."""
+        omega = np.atleast_1d(np.asarray(omega, dtype=float))
+        geo, rand = self._bem_bereit()
+        ip = None
+        marke = (omega.tobytes(), bool(einzeln), self._bem_interpol_an())
+        if geo.get("_last", (None,))[0] == marke:
+            return geo["_last"][1]
+        neu = [(i, None) for i, o in enumerate(omega)
+               if (float(o), "last") not in rand]
+        if not einzeln:
+            ip = self._bem_interpolation(geo, rand, omega,
+                                         self._BEM_IP_THETA, neu)
+        n_h, M = geo["n_head"], self._STRAHLUNG_POLYNOME
+        n_q = 2 * M if self.architecture == "dual_diaphragm" else M
+        if ip is not None:
+            L = self._bem_abstrahlung_interpoliert(ip, omega)
+            for i, o in enumerate(omega):
+                if (float(o), "last") in rand:
+                    L[i] = rand[(float(o), "last")]
+        else:
+            L = np.empty((omega.size, n_h * n_q + M * M), dtype=complex)
+            for i, o in enumerate(omega):
+                if (float(o), "last") not in rand:
+                    self._bem_loesen(geo, rand, float(o), np.zeros(0),
+                                     last=True)
+                    self._bem_solves = getattr(self, "_bem_solves", 0) + 1
+                L[i] = rand[(float(o), "last")]
+        # Projektion: a_i = (2i + 1)/(πa²)·∫φ_i·p dS, v = Σ q_j·φ_j/N_j
+        if "_last_w" not in geo:
+            S = np.pi * self.a_mem ** 2
+            je = (2.0 * np.arange(M) + 1.0) / S                    # 1/N_m
+            zf = 0.5 * self._bem_head_len
+            w = []
+            for z0 in ((zf, -zf) if n_q == 2 * M else (zf,)):
+                r_q, W = self._bem_flaeche(geo["netz"], z0, self.a_mem, n_h)
+                w.append(je[:, None]
+                         * (self._strahlung_polynome(r_q, self.a_mem)
+                            @ W)[:, :n_h])
+            if n_q == M and self.rear_open:
+                w_r = geo["w_rear"]
+                w.append((w_r / np.sum(w_r))[None, :n_h])
+            geo["_last_w"] = (np.concatenate(w), np.tile(je, n_q // M))
+        w, je = geo["_last_w"]
+        B = L[:, n_h * n_q:].reshape(omega.size, M, M)
+        L = L[:, :n_h * n_q].reshape(omega.size, n_h, n_q)
+        P = w.shape[0]
+        Z = np.zeros((omega.size, P, P), dtype=complex)
+        Z[:, :, :n_q] = np.einsum("in,fnj->fij", w, L)
+        for q in range(0, n_q, M):
+            Z[:, q:q + M, q:q + M] += B
+        Z = 1j * omega[:, None, None] * RHO0 * np.conj(Z)
+        Z[:, :, :n_q] *= je
+        if P > n_q:
+            Z[:, :n_q, n_q] = Z[:, n_q, :n_q]
+        Z[:, :n_q, :n_q] = 0.5 * (Z[:, :n_q, :n_q]
+                                  + Z[:, :n_q, :n_q].transpose(0, 2, 1))
+        geo["_last"] = (marke, Z)
+        return Z
+
+    def _strahlungslast(self, omega):
+        """(Z_vorn, Z_hinten, Z_gegen) für die Kette (1D/2D): Eigenlast der
+        Front- und der Rückmembran und ihre gegenseitige Impedanz. Bei
+        einer Ein-Membran-Kapsel ist Z_hinten null (die Eigenlast des
+        Rückeinlasses steckt in der Rückkette) und Z_gegen die Kopplung
+        Membran–Rückeinlass. Ohne BEM-Körper der Kolben in der Schallwand
+        für beide Membranen, ohne Kopplung.
+
+        FORM: die Kette kennt nur den Volumenfluss, keine Verteilung; sie
+        bekommt die Last des gleichförmigen Anteils φ_0 (Kolben auf dem
+        wirklichen Körper). Die Grundmode als Lastform trifft nur bis in
+        die Nähe der Resonanz: weit darüber schwingt die Membran fast
+        gleichförmig, und die Last wird viel zu groß (an Grinnips Kapsel
+        bis 5 dB über 14 kHz). Die wirkliche Form rechnet 3D
+        (_strahlung_koppeln_3d, Gegenprobe 87)."""
+        omega = np.atleast_1d(np.asarray(omega, dtype=float))
+        null = np.zeros(omega.size, dtype=complex)
+        zwei = self.architecture == "dual_diaphragm"
+        if not self._strahlung_bem():
+            Z = self._radiation_impedance_membrane(omega)
+            return Z, (Z if zwei else null), null
+        Z = self._strahlungsmatrix(omega)
+        M = self._STRAHLUNG_POLYNOME
+        return (Z[:, 0, 0], Z[:, M, M] if zwei else null,
+                Z[:, 0, M] if zwei or self.rear_open else null)
 
     _BEM_IP_THETA = np.array([0.0, 0.5 * np.pi, np.pi])
 
@@ -5925,7 +6193,7 @@ class MicrophoneCapsule:
         _BEM_IP_TOL. Pole dicht an der Frequenzachse könnten zwischen den
         Prüfstellen liegen; dort wird deshalb eigens geprüft."""
         f_lo, f_hi = self._BEM_IP_BAND
-        if (not self.bem_interpolation or len(neu) == 0
+        if (not self._bem_interpol_an() or len(neu) == 0
                 or "n_head" not in geo or rand.interpol is False
                 or not np.all(np.isin(theta, self._BEM_IP_THETA))):
             return None
@@ -5945,6 +6213,9 @@ class MicrophoneCapsule:
                              ("gerechnet", "fehler", "kontrollen")})
         return rand.interpol or None
 
+    def _bem_interpol_an(self):
+        return bool(self.bem_interpolation)
+
     def _bem_interpolation_bauen(self, geo, rand):
         """Rechnet die Stützfrequenzen und passt an (s.
         _bem_interpolation); False, wenn _BEM_IP_MAX nicht genügt."""
@@ -5955,13 +6226,15 @@ class MicrophoneCapsule:
 
         def _hole(f):
             om = float(2.0 * np.pi * f)
-            if all((om, float(t)) in rand for t in theta):
-                u = np.stack([rand[(om, float(t))] for t in theta], axis=1)
-            else:
-                u = self._bem_loesen(geo, rand, om, theta)
+            if not all((om, t) in rand for t in (*map(float, theta), "last")):
+                self._bem_loesen(geo, rand, om, theta, last=True)
                 self._bem_solves = getattr(self, "_bem_solves", 0) + 1
-            werte[float(f)] = ((u[:n_kopf] - 1.0)
-                               / (1j * om / C_AIR)).ravel()
+            u = np.stack([rand[(om, float(t))] for t in theta], axis=1)
+            # Beugung und Abstrahlung haben dieselben Pole (dieselbe
+            # Matrix) und als v und V[φ] dieselbe Größenordnung [m]
+            werte[float(f)] = np.concatenate(
+                [((u[:n_kopf] - 1.0) / (1j * om / C_AIR)).ravel(),
+                 rand[(om, "last")]])
             return werte[float(f)]
         for x in np.linspace(np.sqrt(f_lo), np.sqrt(f_hi),
                              self._BEM_IP_START):
@@ -5992,6 +6265,7 @@ class MicrophoneCapsule:
                     and max(max(a, b) for a, b in letzte) < self._BEM_IP_TOL
                     and e.max() < self._BEM_IP_TOL):
                 return {"anpassung": voll, "skala": skala,
+                        "n_kopf": n_kopf,
                         "gerechnet": fs.size,
                         "fehler": max(a for a, _ in letzte),
                         "kontrollen": self._BEM_IP_RUNDEN
@@ -6022,13 +6296,20 @@ class MicrophoneCapsule:
         Kopfs (Mikrofonkörper) null — dort liest sie niemand."""
         V = _aaa_auswerten(ip["anpassung"], 1j * omega / ip["skala"])
         n_t = self._BEM_IP_THETA.size
-        V = V.reshape(omega.size, -1, n_t)
+        V = V[:, :ip["n_kopf"] * n_t].reshape(omega.size, -1, n_t)
         spalte = [int(np.argmin(np.abs(self._BEM_IP_THETA - t)))
                   for t in theta]
         u = np.zeros((omega.size, N, len(spalte)), dtype=complex)
         u[:, :V.shape[1]] = (1.0 + (1j * omega / C_AIR)[:, None, None]
                              * V[:, :, spalte])
         return u
+
+    def _bem_abstrahlung_interpoliert(self, ip, omega):
+        """Abgestrahltes Feld (Nω × Werte) aus der Interpolation, wie es
+        _bem_loesen unter (ω, "last") ablegt."""
+        zs, Fs, w = ip["anpassung"]
+        n_u = ip["n_kopf"] * self._BEM_IP_THETA.size
+        return _aaa_auswerten((zs, Fs[:, n_u:], w), 1j * omega / ip["skala"])
 
     def _bem_front_modes(self, omega, theta):
         """Frontfaktoren ALLER gebrauchten Membranmoden UND der Transfer.
@@ -6127,9 +6408,16 @@ class MicrophoneCapsule:
         for i, miss in todo:
             if i in neu_i and ip is not None:
                 u = u_ip[i][:, miss]
-            elif i in neu_i:
-                u = self._bem_loesen(geo, rand, omega[i], theta[miss])
             else:
+                if i in neu_i:
+                    # 1D/2D brauchen dieselbe Matrix auch für die
+                    # Strahlungslast (Gegenprobe 87): gleich mitlösen
+                    self._bem_loesen(
+                        geo, rand, omega[i], theta[miss],
+                        last=(self.squeeze_model != "3d" and "n_head" in geo
+                              and (float(omega[i]), "last") not in rand))
+                # auch Frisches aus dem Speicher: gleiche Anordnung, also
+                # dieselbe Rundung wie bei der nächsten Kapsel
                 u = np.stack([rand[(float(omega[i]), float(theta[j]))]
                               for j in miss], axis=1)
             with np.errstate(all="ignore"):
@@ -8031,8 +8319,9 @@ class MicrophoneCapsule:
         if not sp:
             return aus, np.zeros(z.size)
         F = np.concatenate([X, V[:, sp]], axis=1)
-        voll = _aaa_anpassen(z[idx], F)
-        klein = _aaa_anpassen(z[idx], F, m_max=len(voll[0]) - 2)
+        voll = _aaa_anpassen(z[idx], F, tol=_AAA_TOL_3D)
+        klein = _aaa_anpassen(z[idx], F, m_max=max(1, len(voll[0]) - 2),
+                              tol=_AAA_TOL_3D)
         R, K = (np.real(_aaa_auswerten(q, z)[:, X.shape[1]:])
                 for q in (voll, klein))
         gesamt = np.sum(R, axis=1)
@@ -8188,6 +8477,73 @@ class MicrophoneCapsule:
         self._ordnung_art = art
         self._ordnung_zeit = _time.perf_counter() - t0
         return p
+
+    def _strahlung_koppeln_3d(self, last, x, om, phi_m, A_w, off_w, n_poly,
+                              enden, fluss_vorn=None):
+        """Strahlungslast des BEM-Körpers in die 3D-Lösung (Gegenprobe 87).
+
+        ``last``: Strahlungsmatrix Z (_strahlungsmatrix). Der Druck auf der
+        Membran ist Σ a_i·φ_i mit a = Z·q, q_i = ∫φ_i·v dS der auswärts
+        gerichteten Schnelle. Der Anteil a_0 durch q_0 derselben Membran
+        steckt schon als Knotenimpedanz im System; den Rest trägt eine
+        Korrektur kleinen Rangs: ``x`` enthält in den Spalten 0/1 die
+        Antwort auf gleichförmigen Außendruck vorn/hinten (die Quellen)
+        und ab Spalte 3 die auf φ_1, φ_2, … je Membran. Mit den Flüssen Q
+        dieser Antworten gilt a = Z'·(q + Q·a), ein System mit höchstens
+        2·M Unbekannten statt einer dichten Kopplung aller Membranzellen.
+
+        ``enden``: je Seite (vorn, hinten) (Knoten, A, B) der Kette vom
+        Knoten zum Außenfeld, p_K = A·p + B·q; hinten None ohne offenes
+        Ende. ``fluss_vorn(y)``: Fluss aus der Frontplatte (zwei
+        Backplates) statt der Membran.
+
+        Rückgabe: (x mit Last für die Spalten 0…2, was die Verlustbilanz
+        des Systems an der Ausgangskraft nicht enthält (vorn, 0, hinten),
+        Flüsse q je Anschluss für die Spalten 0…2)."""
+        zwei = self.architecture == "dual_diaphragm"
+        M, NM = phi_m.shape[0], phi_m.shape[1]
+        # Anschlüsse (Zeile in Z, Spalte in x): Druckverlauf mit Amplitude 1
+        ansch = [(0, 0)] + [(m, 2 + m) for m in range(1, n_poly + 1)]
+        if zwei:
+            ansch += [(M, 1)] + [(M + m, 2 + n_poly + m)
+                                 for m in range(1, n_poly + 1)]
+        elif enden[1] is not None:
+            ansch += [(M, 1)]
+        zeile, spalte = np.array(ansch).T
+        Z = last[np.ix_(zeile, zeile)]
+        for i, z in enumerate(zeile):        # Eigenlast der Knoten
+            if z == 0 or (zwei and z == M):
+                Z[i, i] = 0.0
+        q = []
+        for z in zeile:
+            if not zwei and z == M:          # Rückeinlass
+                k, A, B = enden[1]
+                q.append((x[k] - A * (np.arange(x.shape[1]) == 1)) / B)
+            elif fluss_vorn is not None:
+                q.append(np.array([fluss_vorn(x[:, j])
+                                   for j in range(x.shape[1])]))
+            else:                            # w zählt nach vorn positiv
+                h, m = divmod(z, M)
+                w = x[off_w + h * NM:off_w + (h + 1) * NM]
+                q.append((-1.0 if h else 1.0) * 1j * om
+                         * ((A_w * phi_m[m]) @ w))
+        q = np.array(q)
+        a = np.linalg.solve(np.eye(zeile.size) - Z @ q[:, spalte],
+                            Z @ q[:, :3])
+        y = x[:, :3] + x[:, spalte] @ a
+        q = q[:, :3] + q[:, spalte] @ a
+        P = np.real(np.conj(q[:, 2]) * (Z.real @ q[:, 2]))
+        vorn = zeile < M
+        P = np.array([np.sum(P[vorn]), 0.0, np.sum(P[~vorn])])
+        # Die Verlustbilanz nimmt außen p = 0 an; mit Außendruck p an der
+        # Kette ist ihr Verlust Re(p_K*·q_K) − Re(p*·q)
+        for i, (z, ende) in enumerate(((0, enden[0]), (M, enden[1]))):
+            if ende is not None:
+                k, A, B = ende
+                p, p_k = a[zeile == z, 2][0], y[k, 2]
+                P[2 * i] += (abs(p) ** 2 * (A / B).real
+                             - 2.0 * (np.conj(p_k) * p).real * (1.0 / B).real)
+        return y, P, q
 
     def _verlustbilanz_3d(self, S, x, om):
         """Verlustleistung des 3D-Felds (doppelter Zeitmittelwert) je
@@ -8404,6 +8760,10 @@ class MicrophoneCapsule:
                   "membrane": -rhs_w}
         speicher = self._solve_3d_cache()
         interpoliert = self._interpolation_3d_speicher()
+        # Strahlungslast des BEM-Körpers (Gegenprobe 87), sonst der Kolben
+        last_an = self._front_rad_on() and self._strahlung_bem()
+        phi_m = (np.repeat(self._strahlung_polynome(g["r_m"], self.a_mem),
+                           Np_, axis=1) if last_an else None)
 
         def _two_port_stamp(rows, cols, vals, ca, offa, cb, offb,
                             Y11, Y12, Y22):
@@ -8473,6 +8833,8 @@ class MicrophoneCapsule:
                 if treffer["knoten"] is not None:
                     Pn[fidx], Qn[fidx] = treffer["knoten"]
                 continue
+            last = (self._strahlungsmatrix(np.array([om]), einzeln=True)[0]
+                    if last_an else None)
             rows = [srows]
             cols = [scols]
             vals = [svals]
@@ -8685,7 +9047,11 @@ class MicrophoneCapsule:
                 # ohne Strahlung (Gegenprobe 65); ist Z_fr dann null, wird
                 # der Knoten unten auf den Quelldruck gesetzt (Dirichlet).
                 # Den Quellleitwert 1/Z_fr setzt erst der Systemaufbau.
-                Z_fr = complex(self._front_radiation(om_a)[0]
+                # Auf dem BEM-Körper trägt der Knoten die Last des GLEICH-
+                # FÖRMIGEN Anteils φ_0; die übrigen Druckverläufe kommen
+                # nach dem Lösen hinzu (_strahlung_koppeln_3d).
+                Z_fr = complex((self._front_radiation(om_a)[0]
+                                if last is None else last[0, 0])
                                + self.rayl_front / self.S_mem)
                 if arch == "single":
                     # Membran-Volumenfluss zieht am Frontknoten
@@ -8800,9 +9166,14 @@ class MicrophoneCapsule:
                 # Flussbilanz: w ist global nach VORN positiv, die
                 # Frontmembran schiebt also IN den Frontknoten (-jw A),
                 # die Rückmembran vom Rückknoten WEG (+jw A).
-                Z_rad_m = self._radiation_impedance_membrane(om_a)[0]
-                Z_ext_f = Z_rad_m + self.rayl_front / self.S_mem
-                Z_ext_r = Z_rad_m + self.rayl_rear / self.S_mem
+                if last is None:
+                    Z_rad_f = Z_rad_r = self._radiation_impedance_membrane(
+                        om_a)[0]
+                else:                       # gleichförmiger Anteil φ_0
+                    Z_rad_f = last[0, 0]
+                    Z_rad_r = last[last.shape[0] // 2, last.shape[0] // 2]
+                Z_ext_f = Z_rad_f + self.rayl_front / self.S_mem
+                Z_ext_r = Z_rad_r + self.rayl_rear / self.S_mem
                 rows += [np.array([off_n + 0]), np.array([off_n + 1])]
                 cols += [np.array([off_n + 0]), np.array([off_n + 1])]
                 vals += [np.array([1.0 / Z_ext_f], dtype=complex),
@@ -8874,8 +9245,16 @@ class MicrophoneCapsule:
             del R_, C_, V_
             # dritte Spalte: Kraft mit dem Ausgangsgewicht auf die Front-
             # membran (Eigenrauschen, s. _verlustbilanz_3d)
-            rhs = np.zeros((N_tot, 3), dtype=complex)
+            # weitere Spalten: Außendruck φ_1…φ_{M−1} auf jede Membran
+            # (Strahlungslast auf dem BEM-Körper, Gegenprobe 87)
+            n_poly = (0 if last is None or arch == "dual"
+                      else phi_m.shape[0] - 1)
+            rhs = np.zeros((N_tot, 3 + n_poly * n_mem), dtype=complex)
             rhs[off_w:off_w + NF, 2] = -w_outs["output"]
+            for m_i in range(n_mem if n_poly else 0):
+                rhs[off_w + m_i * NM:off_w + (m_i + 1) * NM,
+                    3 + m_i * n_poly:3 + (m_i + 1) * n_poly] = (
+                        (1.0 if m_i else -1.0) * rhs_w * phi_m[1:]).T
             if arch == "dual_diaphragm":
                 rhs[off_n + 0, 0] = 1.0 / Z_ext_f    # p_front am Frontknoten
                 rhs[off_n + 1, 1] = 1.0 / Z_ext_r    # p_rear am Rückknoten
@@ -8891,14 +9270,31 @@ class MicrophoneCapsule:
                 # die Quellen sitzen nur an den Knoten und der Front-
                 # membran (Pᵀ·rhs, dort je Zelle eine Unbekannte), jede
                 # Zelle bekommt den Wert ihrer Unbekannten (x = P·y)
-                kn = np.concatenate([np.arange(off_w, off_w + NF),
-                                     np.arange(off_n, N_tot)])
-                rhs_k = np.zeros((n_unb, 3), dtype=complex)
+                kn = np.arange(off_w, N_tot)
+                rhs_k = np.zeros((n_unb, rhs.shape[1]), dtype=complex)
                 rhs_k[dof[kn]] = rhs[kn]
                 x = self._lu_solve_3d(S, rhs_k)[dof[:N_tot]]
+            V_verlust = np.zeros(3)
+            if last is not None:
+                if arch != "dual_diaphragm":
+                    # Druckfeld-Größen am Knoten: vor der Kopplung, dort
+                    # sieht die Membran nur den Knotendruck
+                    roh_n = (x[off_n + 0, 0], zeile_n[1] @ x[zeile_n[0], 0],
+                             np.sum(w_outs["output"] * x[off_w:off_w + NF, 0]))
+                    enden = ((off_n + 0, 1.0, Z_fr),
+                             (off_n + 1, Ab, Bb)
+                             if self.rear_open and abs(Bb) > 0.0 else None)
+                    fluss_v = ((lambda y: -(zeile_n[1] @ y[zeile_n[0]]))
+                               if arch == "dual" else None)
+                else:
+                    enden = ((off_n + 0, 1.0, Z_ext_f),
+                             (off_n + 1, 1.0, Z_ext_r))
+                    fluss_v = None
+                x, V_verlust, q_last = self._strahlung_koppeln_3d(
+                    last, x, om, phi_m, rhs_w, off_w, n_poly, enden, fluss_v)
             neu = {"recip": None, "knoten": None,
-                   "verlust": tuple(complex(v) for v in
-                                    self._verlustbilanz_3d(S, x[:, 2], om))}
+                   "verlust": tuple(complex(v) for v in np.add(
+                       self._verlustbilanz_3d(S, x[:, 2], om), V_verlust))}
             verlust[fidx] = _verluste_3d(neu)
             for w_name, w_v in w_outs.items():
                 # Elektrodenbereich (die ersten NF Membranzellen) bzw. die
@@ -8924,12 +9320,22 @@ class MicrophoneCapsule:
                 p_m = x[off_n + 1, :]
                 q_n = zeile_n[1] @ x[zeile_n[0], :]
                 q_rear_pf = -p_m[0] / Bb if abs(Bb) > 0 else 0.0
+                if last is not None and enden[1] is not None:
+                    q_rear_pf = -q_last[-1, 0]
                 q_front_pr = q_n[1]
                 self._recip_3d = (complex(q_rear_pf), complex(q_front_pr))
                 neu["recip"] = self._recip_3d
                 # Knotendruck und Fluss ins Netzwerk bei p_front = 1
                 # (Druckgang aus derselben Lösung, s. pressure_response)
                 neu["knoten"] = (complex(p_n[0]), complex(q_n[0]))
+                if last is not None:
+                    # Mit verteilter Last ist die Membran nicht mehr nur vom
+                    # Knotendruck getrieben. Der Druckgang braucht X/p und
+                    # q/p OHNE sie: auf das gekoppelte X bezogen ablegen.
+                    f_k = np.sum(w_outs["output"]
+                                 * x[off_w:off_w + NF, 0]) / roh_n[2]
+                    neu["knoten"] = (complex(roh_n[0] * f_k),
+                                     complex(roh_n[1] * f_k))
             Xf[fidx], Xr[fidx], Bf[fidx], Br[fidx] = neu[weight]
             if neu["knoten"] is not None:
                 Pn[fidx], Qn[fidx] = neu["knoten"]
@@ -10152,11 +10558,19 @@ class MicrophoneCapsule:
         T_front·T_mem·T_rear == _assemble_network)."""
         omega = np.asarray(omega, dtype=float)
 
+        # Kopplung über die Außenluft (Gegenprobe 87): der Druck vorn ist
+        # p_v − Z_v·q_v + Z_g·q_h, hinten p_h + Z_h·q_h − Z_g·q_v. Das ist
+        # dasselbe wie die Eigenlasten Z_v − Z_g und Z_h − Z_g und ein
+        # beiden Seiten gemeinsamer Druck −Z_g·(q_v − q_h); ihn trägt
+        # _membrane_volume_velocity (Signal) bzw. _membrane_port_impedance
+        # (Rauschen) nach.
+        Z_gegen = self._strahlung_gegen(omega).reshape(omega.shape)
         # ---------------- vorderer Zweig: Quelle -> Membran ----------------
         front = [
             # Strahlungsimpedanz der Membran-/Einlassöffnung — im Druckfeld
             # null (Gegenprobe 65, s. _front_rad_on)
-            self._abcd_series(self._front_radiation(omega, druckfeld), omega),
+            self._abcd_series(self._front_radiation(omega, druckfeld)
+                              - Z_gegen, omega),
             # Gewebe vor der Membran: Z = Rayl-Wert / durchströmte Fläche
             self._abcd_series(self.rayl_front / self.S_mem, omega),
         ]
@@ -10221,7 +10635,8 @@ class MicrophoneCapsule:
                                       omega),
                     self._abcd_series(self.rayl_rear / self.S_mem, omega),
                     self._abcd_series(
-                        self._radiation_impedance_membrane(omega), omega),
+                        self._strahlungslast(omega)[1].reshape(omega.shape)
+                        - Z_gegen, omega),
                 ]
             T_rear = reduce(self._mmul, rear)
             return T_front, T_mem, T_rear
@@ -10242,6 +10657,8 @@ class MicrophoneCapsule:
         # geschlossene Backplate (n_th = 0): Port unmittelbar blockiert —
         # _rear_chain_mats liefert dann eine leere Liste
         rear += self._rear_chain_mats(omega)
+        if self.rear_open and np.any(Z_gegen):
+            rear.append(self._abcd_series(-Z_gegen, omega))
         T_rear = reduce(self._mmul, rear)
         return T_front, T_mem, T_rear
 
@@ -10399,6 +10816,16 @@ class MicrophoneCapsule:
         """
         A, B = T_total[0, 0], T_total[0, 1]
         if self.rear_open:
+            Z_g = self._strahlung_gegen(omega)
+            if np.any(Z_g):
+                # gemeinsamer Druck p_c = −Z_g·(q_v − q_h) auf beiden Seiten
+                # (s. _assemble_parts); q_v − q_h ist linear in den Quellen
+                def _netto(p_v, p_h):
+                    q_h = (p_v - A * p_h) / B
+                    return T_total[1, 0] * p_h + (T_total[1, 1] - 1.0) * q_h
+                p_c = (-Z_g * _netto(p_front, p_rear)
+                       / (1.0 + Z_g * _netto(1.0, 1.0)))
+                p_front, p_rear = p_front + p_c, p_rear + p_c
             q_rear = (p_front - A * p_rear) / B
             q_mem = T_rear[1, 0] * p_rear + T_rear[1, 1] * q_rear
         else:
@@ -10453,6 +10880,20 @@ class MicrophoneCapsule:
         C_r, D_r = T_rear[1, 0], T_rear[1, 1]
         Z_front = B_f / A_f                       # Quelle kurzgeschlossen
         Z_rear = (B_r / D_r) if self.rear_open else (A_r / C_r)
+        Z_g = self._strahlung_gegen(omega)
+        if np.any(Z_g):
+            # Kopplung über die Außenluft (Gegenprobe 87): gemeinsamer
+            # Druck p_c je Membranfluss, dazu die Flüsse an beiden Enden.
+            # Die Strahlungsleistung der Kopplung −2·Re(Z_g)·Re(q_v*·q_h)
+            # teilen sich Vorder- und Rückseite je zur Hälfte.
+            C_f = T_front[1, 0]
+            t = 1.0 / D_r - 1.0 / A_f
+            p_c = Z_g * t / (1.0 + Z_g * (C_f / A_f + C_r / D_r))
+            q_v = (1.0 + C_f * p_c) / A_f
+            q_h = (1.0 - C_r * p_c) / D_r
+            tausch = Z_g.imag * np.imag(np.conj(q_v) * q_h)
+            Z_front = Z_front - p_c / A_f - tausch
+            Z_rear = Z_rear + p_c / D_r + tausch
         return Z_front + Z_mem + Z_rear, Z_front, Z_mem, Z_rear
 
     @staticmethod
@@ -10759,15 +11200,10 @@ class MicrophoneCapsule:
                                          + Xr3[0] * p_rear)
             else:
                 T_total, T_rear = self._assemble_network(omega)
-                if self.rear_open:
-                    A, B = T_total[0, 0][0], T_total[0, 1][0]
-                    q_rear = (p_front - A * p_rear) / B
-                    q_mem = (T_rear[1, 0][0] * p_rear
-                             + T_rear[1, 1][0] * q_rear)
-                else:
-                    # Druckempfänger: winkelabhängig nur über den
-                    # Druckstau an der Membran (ohne Beugung: exakte Kugel)
-                    q_mem = T_rear[1, 0][0] * (p_front / T_total[0, 0][0])
+                # Druckempfänger: winkelabhängig nur über den Druckstau an
+                # der Membran (ohne Beugung: exakte Kugel)
+                q_mem = self._membrane_volume_velocity(
+                    omega, T_total, T_rear, p_front, p_rear)
             e = self._output_voltage(np.full_like(theta, omega[0]), q_mem)
             mag = np.abs(e)
             ref = mag[0] if mag[0] > 0 else np.max(mag)

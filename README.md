@@ -446,7 +446,7 @@ Schreiben.
    der BEM-Frontfaktor Grinnips Rechnung auf 1,0 dB RMS; gegen die
    Messung (9–15 kHz) sind es 4,0 dB, Grinnips eigene Rechnung 3,1 dB —
    beide liegen darüber. Bei 90° bleiben mit einer Mode 3,5 dB RMS
-   (`gp41.rest_90grad_rms`), bei 14 kHz 4,3 dB (`gp41.rest_90grad_14k`;
+   (`gp41.rest_90grad_rms`), bei 14 kHz 4,4 dB (`gp41.rest_90grad_14k`;
    vor Gegenprobe 67 3,9/4,9 dB);
    modenweise 2,4 dB (90°) und 1,7 dB (180°) gegen Grinnips Rechnung,
    3,2 dB gegen die Messung bei 90°.
@@ -465,8 +465,8 @@ Schreiben.
 7. **Freifeldkorrektur der 4134 im Hochton (Gegenprobe 64).** Gegen die
    NBS-Messung (4134 ohne Gitter) trifft das BEM der flachen Stirnfläche
    den Tiefton auf 0,12 dB, liegt aber im Hochton bis 0,8 dB darüber
-   (`gp64.rms_bem_gegen_nbs` 0,51 dB, vor Gegenprobe 65 0,58 dB).
-   Ausgeschlossen: BEM-Netz und Winkelquadratur (Gegenprobe 85), die
+   (`gp64.rms_bem_gegen_nbs` 0,52 dB, vor Gegenprobe 65 0,58 dB).
+   Ausgeschlossen: die Strahlungslast (Gegenprobe 87), BEM-Netz und Winkelquadratur (Gegenprobe 85), die
    Gewichtung mit der Grundmode (das reziproke Gewicht des 3D-Felds
    weicht 0,02 dB ab), die Stablänge ab 30 mm (≤ 0,3 dB); die
    Strahlungslast steckt seit Gegenprobe 65 richtig nur im Freifeldgang.
@@ -658,8 +658,12 @@ Schreiben.
 - **Höhere Membranmoden (`membrane_modes`):** die elektrostatische
   Feder-Erweichung wird nicht auf sie übertragen, und ihre
   Filmdämpfung wird gleich der Grundmode gesetzt (konservativ).
-- **Strahlungsimpedanz:** Kolben in unendlicher Schallwand
-  (Gegenprobe 27).
+- **Strahlungslast (Gegenproben 27, 87):** auf dem wirklichen Körper
+  nur mit dem Körpermodell BEM; Kugel- und Sphäroidmodell und Rechnungen
+  ohne Beugung behalten den Kolben in unendlicher Schallwand. 1D/2D
+  tragen nur die Last des gleichförmigen Anteils, die wirkliche
+  Membranform rechnet 3D. Der einfallende Schall treibt die Membran auch
+  in 3D weiter mit dem Mittel über die Grundmode.
 - **BEM:** der starr montierte Körper bildet einen ungedämpften
   Ringspalt-Resonator (Welligkeit 4–6 kHz, real durch die elastische
   Halterung bedämpft); offener Rückeinlass nur am glatten Zylinder
@@ -1075,8 +1079,8 @@ andere als vernachlässigbar — |Z_rad| liegt in der Größenordnung von
 |Z_mem| selbst. Die 1-kHz-Anker (Empfindlichkeit, Nierendämpfung, C₀)
 bleiben unberührt; es ändert sich der Hochton, wo die Asymptote nie
 gültig war. Verbleibende, bewusst dokumentierte Näherung: die
-**unendliche Schallwand** — exakt lieferte das der BEM über die
-Reziprozität von Streu- und Strahlungsproblem.
+**unendliche Schallwand** — mit dem Körpermodell BEM seit Gegenprobe 87
+durch die Last auf dem wirklichen Körper ersetzt.
 
 ### 3D: Außenknoten der Doppelmembran-Bauform (Gegenprobe 27)
 
@@ -4069,6 +4073,74 @@ App keine zusätzliche Feldlösung.
 Frequenz wäre eine Feldlösung. Dafür meldet `raster_db`, wie sich der
 A-Pegel mit nur jeder zweiten Stützstelle ändert; über 0,3 dB weist die
 App darauf hin (alle Modelle).
+
+### Strahlungslast der Membran auf dem Körper (Gegenprobe 87)
+
+**Vorher.** Vor jeder Membran lag die Last eines starren Kolbens in
+unendlicher Schallwand. Die wirkliche Membran sitzt auf einem kleinen
+Körper, bewegt sich nicht gleichförmig, und bei der Doppelmembran wirkt
+jede über die Außenluft auf die andere.
+
+**Jetzt**, mit dem Körpermodell BEM: Die Schnelle wird in sechs
+Legendre-Polynome φ_m(2(r/a)² − 1) entwickelt; φ_0 ist der Kolben. Für
+jedes löst das BEM den abgestrahlten Druck mit derselben Matrix wie für
+die Beugung, (½ − K)·p = −iωρ₀·V[φ_m] (`_strahlungsmatrix`). Auf der
+ebenen Stirnfläche ist 2·V das Rayleigh-Integral der Schallwand; es wird
+genau projiziert, nur der glatte Rest geht über das Netz.
+
+- **3D** trägt die ganze Matrix (Doppelmembran 12 × 12, mit Kopplung):
+  je Polynom eine rechte Seite und ein kleines Gleichungssystem
+  (`_strahlung_koppeln_3d`).
+- **1D/2D** kennen nur den Volumenfluss und bekommen die Last von φ_0
+  und die Kopplung beider Seiten, bei offener Ein-Membran-Kapsel die
+  zwischen Membran und Rückeinlass. Die Grundmode als Lastform wurde
+  verworfen: weit über der Resonanz schwingt die Membran fast
+  gleichförmig. Gegen die Wirkung in 3D war sie an der K103-Demo und an
+  `u87_k67_projekt` (0°) schlechter als der alte Kolben, die Last von φ_0
+  an allen vier geprüften Kapseln besser.
+
+**Größe.** An der K67 ist die mitschwingende Masse im Tiefton rund
+12 % größer als die des Kolbens (Grundmode auf dem Körper 26,9 statt
+23,9 kg/m⁴), die Kopplung beider Membranen beträgt 12 % der Eigenlast.
+
+| Änderung der Voreinstellung (3D) | bis 2 kHz | 2–8 kHz | 8–20 kHz |
+|---|---|---|---|
+| 0° | ≤ 0,03 dB | ≤ 0,25 dB | −0,72 … +0,18 dB |
+| 180° | ≤ 0,07 dB | −0,45 … +0,07 dB | −0,61 … −0,07 dB |
+
+1 kHz 19,71 → 19,72 mV/Pa, interne Laufzeit 35,61 → 35,55 mm,
+Eigenrauschen 2,56 → 2,57 dB(A).
+
+**Gegen Messungen**, mittlere Abweichung (RMS):
+
+| | 0° | 90° | 180° |
+|---|---|---|---|
+| Grinnip, 2D | 1,08 → 0,94 dB | 3,47 → 3,44 dB | 2,72 → 2,66 dB |
+| Grinnip, 3D (grob) | 1,30 → 1,48 dB | 3,53 → 3,25 dB | 2,60 → 2,31 dB |
+
+Die Freifeldkorrektur der 4134 gegen NBS geht von 0,510 auf 0,518 dB
+RMS, ihre größte Abweichung von 0,75 auf 0,78 dB. Die Sperrklinke
+`gp41.rest_90grad_14k` (Grinnip, 2D, 90° bei 14 kHz) ist bewusst neu
+festgelegt, 4,25 → 4,41 dB bei gleicher Toleranz: 2D wird im Mittel
+besser, an dieser Stelle schlechter; 3D geht dort von 3,63 auf 3,42 dB.
+
+**Rechenzeit.** 2D mit 400 Punkten bleibt mit Interpolation wie vorher
+(K67 frei 3,2 statt 3,6 s, mit Körper 23 statt 24 s, ein Kern); ohne
+Interpolation 16 statt 11 s. Die Voreinstellung in 3D braucht mit
+Interpolation 56 statt 50 s. Dabei gefunden: Die Anpassung an die
+3D-Lösungen folgte deren Rundung und bekam falsche Pole zwischen den
+Stützstellen. Sie endet jetzt bei 10⁻⁶ (`_AAA_TOL_3D`).
+
+**Geprüft (Gegenprobe 87):** a) der Realteil der Last gegen die
+abgestrahlte Leistung aus den Beugungsfaktoren aller Richtungen, an drei
+Köpfen auf 2·10⁻⁴; b) viermal feineres Netz: Lasten der Kette auf 0,3 %,
+3D-Ergebnis auf 0,01 dB, und auf einem großen Körper geht die Last gegen
+die der Schallwand; c) die Kopplung in 1D/2D gegen das direkt gelöste
+Gleichungssystem, Signal und Rauschen; d) in 3D Verluste = −ω·Im χ,
+Reziprozität, der Kolben als Grenzfall und sechs gegen acht Polynome
+(unter 0,1 dB); e) beide Schalterstellungen geben dieselben
+3D-Lösungen, der Druckgang bleibt ohne Freifeldlast, das Kugelmodell
+unverändert; f) 2D folgt der Wirkung in 3D besser als der alte Kolben.
 
 ## Verlustmechanismen (vollständig erfasst)
 
