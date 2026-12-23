@@ -735,10 +735,10 @@ def test_gp41_bem_frontfaktor_der_flachen_stirnflache(stand):
         #    Sperrklinken: der Rest darf nur kleiner werden (Toleranz
         #    0.15 dB, die Ableseunsicherheit der digitalisierten Kurve)
         stand.sperrklinke("rest_90grad_rms", r41_90, "dB",
-                          "90° mit einer Mode gegen Fig. 6 (RMS)",
+                          "90° mit einer Mode gegen Grinnips Rechnung (RMS)",
                           toleranz=0.15)
         stand.sperrklinke("rest_90grad_14k", abs(d41), "dB",
-                          "Off-Axis-Rest 90°/14 kHz gegen Fig. 6",
+                          "90°/14 kHz gegen Grinnips Rechnung, Fig. 6",
                           toleranz=0.15)
         print(f"BEM-Frontfaktor (Grinnip 2006, Shure-Prototyp): "
               f"|F|(ka->0) = 1 ({np.max(np.abs(np.abs(F0) - 1.0)):.0e}), "

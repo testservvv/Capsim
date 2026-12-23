@@ -10,6 +10,7 @@ import microphone_capsule as M
 from microphone_capsule import C_AIR, RHO0, MicrophoneCapsule
 
 pytest.importorskip("scipy")
+pytestmark = [pytest.mark.bem, pytest.mark.feld3d]
 
 EX = os.path.join(os.path.dirname(__file__), "..", "examples")
 
@@ -258,7 +259,12 @@ def test_gp87f_kette_folgt_3d(stand):
     import app as A
     f = np.array([1000.0, 3000.0, 6000.0, 9000.0, 12000.0, 15000.0])
 
-    class Wand(MicrophoneCapsule):
+    class Koerper(MicrophoneCapsule):
+        # nur die Last vergleichen, nicht die Schallverteilung (Gegen-
+        # probe 88), die am selben Körpermodell hängt
+        _SCHALLVERTEILUNG_3D = False
+
+    class Wand(Koerper):
         def _strahlung_bem(self):
             return False
     for name in ("debenham_stereo_condenser", "k103_bauform_demo"):
@@ -270,7 +276,7 @@ def test_gp87f_kette_folgt_3d(stand):
         w = {}
         for sm in ("2d", "3d"):
             H = [_bau(kw, kl, squeeze_model=sm).transfer_function(f)
-                 for kl in (MicrophoneCapsule, Wand)]
+                 for kl in (Koerper, Wand)]
             w[sm] = 20.0 * np.log10(np.abs(H[0] / H[1]))
         rest = np.sqrt(np.mean((w["2d"] - w["3d"]) ** 2))
         assert rest < np.sqrt(np.mean(w["3d"] ** 2)), (name, w)

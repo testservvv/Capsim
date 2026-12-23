@@ -1325,6 +1325,13 @@ def _verluste_3d(eintrag):
     return None if v is None else np.real(np.array(v))
 
 
+def _formen_3d(eintrag):
+    """Antworten auf die Druckformen φ_1, φ_2, … je Membran eines Speicher-
+    eintrags (Gegenprobe 88) oder None (Eintrag ohne sie)."""
+    v = eintrag.get("formen")
+    return None if v is None else np.array(v, dtype=complex)
+
+
 def _doppelte_3d(X):
     """Paare (Spalte, frühere gleiche Spalte) der Ausgabenmatrix X."""
     paare = []
@@ -1460,6 +1467,17 @@ def _aaa_zwei_grade(z, idx, F):
     e = np.where(np.isfinite(e), e, np.inf)
     e[idx] = 0.0
     return R, e
+
+
+def _aaa_mit_leitspalten(z, idx, X, V):
+    """Weitere Ausgaben V auf z[idx] zusammen mit den Übertragungen X
+    angepasst (gleiche Resonanzen): (Werte, Werte mit zwei Stützstellen
+    weniger) von V auf ganz z."""
+    F = np.concatenate([X, V], axis=1)
+    voll = _aaa_anpassen(z[idx], F, tol=_AAA_TOL_3D)
+    klein = _aaa_anpassen(z[idx], F, m_max=max(1, len(voll[0]) - 2),
+                          tol=_AAA_TOL_3D)
+    return tuple(_aaa_auswerten(q, z)[:, X.shape[1]:] for q in (voll, klein))
 
 
 class MicrophoneCapsule:
@@ -5962,6 +5980,10 @@ class MicrophoneCapsule:
     # Abschnitte sind für den glatten Beugungsdruck bemessen.
     # ------------------------------------------------------------------
     _STRAHLUNG_POLYNOME = 6
+    # Einfallender Schall in 3D mit seiner Verteilung über die Membran
+    # (Gegenprobe 88, s. _antwort_3d). False: das Mittel über die
+    # Grundmode, nur für den Vergleich.
+    _SCHALLVERTEILUNG_3D = True
 
     @classmethod
     def _strahlung_polynome(cls, r, a):
@@ -6068,6 +6090,28 @@ class MicrophoneCapsule:
                     and self.axial_body_model == "bem"
                     and "n_head" in self._bem_geometry())
 
+    def _bem_formgewichte(self, geo):
+        """(w, 1/N): a = w @ u ist die Entwicklung des Drucks u am Kopf in
+        die Polynome, a_i = (2i + 1)/(πa²)·∫φ_i·p dS mit v = Σ q_j·φ_j/N_j;
+        Zeilen in der Reihenfolge der Anschlüsse von _strahlungsmatrix."""
+        if "_last_w" not in geo:
+            n_h, M = geo["n_head"], self._STRAHLUNG_POLYNOME
+            zwei = self.architecture == "dual_diaphragm"
+            S = np.pi * self.a_mem ** 2
+            je = (2.0 * np.arange(M) + 1.0) / S                    # 1/N_m
+            zf = 0.5 * self._bem_head_len
+            w = []
+            for z0 in ((zf, -zf) if zwei else (zf,)):
+                r_q, W = self._bem_flaeche(geo["netz"], z0, self.a_mem, n_h)
+                w.append(je[:, None]
+                         * (self._strahlung_polynome(r_q, self.a_mem)
+                            @ W)[:, :n_h])
+            if not zwei and self.rear_open:
+                w_r = geo["w_rear"]
+                w.append((w_r / np.sum(w_r))[None, :n_h])
+            geo["_last_w"] = (np.concatenate(w), np.tile(je, 1 + zwei))
+        return geo["_last_w"]
+
     def _strahlungsmatrix(self, omega, einzeln=False):
         """Akustische Strahlungsmatrix Z (Nω × P × P, e^{+jωt}) der Membran
         auf dem BEM-Körper: Druckamplitude des Polynoms i je Volumenfluss
@@ -6109,22 +6153,7 @@ class MicrophoneCapsule:
                                      last=True)
                     self._bem_solves = getattr(self, "_bem_solves", 0) + 1
                 L[i] = rand[(float(o), "last")]
-        # Projektion: a_i = (2i + 1)/(πa²)·∫φ_i·p dS, v = Σ q_j·φ_j/N_j
-        if "_last_w" not in geo:
-            S = np.pi * self.a_mem ** 2
-            je = (2.0 * np.arange(M) + 1.0) / S                    # 1/N_m
-            zf = 0.5 * self._bem_head_len
-            w = []
-            for z0 in ((zf, -zf) if n_q == 2 * M else (zf,)):
-                r_q, W = self._bem_flaeche(geo["netz"], z0, self.a_mem, n_h)
-                w.append(je[:, None]
-                         * (self._strahlung_polynome(r_q, self.a_mem)
-                            @ W)[:, :n_h])
-            if n_q == M and self.rear_open:
-                w_r = geo["w_rear"]
-                w.append((w_r / np.sum(w_r))[None, :n_h])
-            geo["_last_w"] = (np.concatenate(w), np.tile(je, n_q // M))
-        w, je = geo["_last_w"]
+        w, je = self._bem_formgewichte(geo)
         B = L[:, n_h * n_q:].reshape(omega.size, M, M)
         L = L[:, :n_h * n_q].reshape(omega.size, n_h, n_q)
         P = w.shape[0]
@@ -6376,6 +6405,9 @@ class MicrophoneCapsule:
         # eine andere Kontur injiziert (Gegenproben 21/26/44), bekommt
         # automatisch einen frischen Speicher.
         store = geo.setdefault("_cache", {})
+        # Druckverteilung auf der Membran für 3D (Gegenprobe 88)
+        w_form = (self._bem_formgewichte(geo)[0] if "n_head" in geo
+                  else np.zeros((0, 0)))
         if len(store) > 60000:                    # Speicher begrenzen
             store.clear()
         # Welche (ω, θ) fehlen noch?
@@ -6431,18 +6463,32 @@ class MicrophoneCapsule:
                 p_f = np.array([(wf @ u) / np.sum(wf)
                                 for wf in wf_all])         # (n_mod, n_miss)
                 p_r = (w_rear @ u) / np.sum(w_rear)         # (n_miss,)
+                p_a = np.conj(w_form @ u[:w_form.shape[1]])  # (P, n_miss)
             for jj, j in enumerate(miss):
                 store[(float(omega[i]), float(theta[j]))] = (
-                    np.conj(p_f[:, jj]), complex(np.conj(p_r[jj] / p_f[0, jj])))
+                    np.conj(p_f[:, jj]), complex(np.conj(p_r[jj] / p_f[0, jj])),
+                    p_a[:, jj])
         F = np.empty((n_mod, omega.size, theta.size), dtype=complex)
         G = np.empty((omega.size, theta.size), dtype=complex)
+        A = np.empty((w_form.shape[0], omega.size, theta.size), dtype=complex)
         for i, om in enumerate(omega):
             for j in range(theta.size):
-                Fc, Gv = store[(float(om), float(theta[j]))]
-                F[:, i, j] = Fc
-                G[i, j] = Gv
-        self._bem_cache = (key, F, G)
+                F[:, i, j], G[i, j], A[:, i, j] = store[(float(om),
+                                                         float(theta[j]))]
+        self._bem_cache = (key, F, G, A)
         return F, G
+
+    def _bem_druckformen(self, omega, theta):
+        """Einfallender (gebeugter) Druck auf den Membranen, entwickelt in
+        die Polynome der Strahlungslast (Gegenprobe 88): p = Σ a_m·φ_m,
+        Form (Anschlüsse, Nω, Nθ) in der Reihenfolge von
+        _strahlungsmatrix, bezogen auf den Freifelddruck. Aus derselben
+        Randlösung wie die Frontfaktoren, also der über den Umfang
+        gemittelte Druck: die Anteile cos(nφ) des schrägen Einfalls tragen
+        bei einem rotationssymmetrischen Lochbild nichts zum Ausgang bei
+        und fehlen hier."""
+        self._bem_front_modes(omega, theta)
+        return self._bem_cache[3]
 
     def beugung_vorbereiten(self, f_hz):
         """Interpolation der Beugung (BEM) für das Raster ``f_hz`` [Hz]
@@ -8196,7 +8242,7 @@ class MicrophoneCapsule:
                 loes.update(self.loesungen_3d())
             return all(float(om[i]) in loes for i in idx)
 
-        gemessen, gemessen_v = [], []
+        gemessen, gemessen_v, gemessen_f = [], [], []
 
         def _bericht(fehler=None, kontrollen=0, erreicht=False):
             da = sum(1 for o in om if float(o) in loes)
@@ -8243,10 +8289,18 @@ class MicrophoneCapsule:
                 and max([schaetz_v.max()]
                         + gemessen_v[-self._INTERPOL_RUNDEN:])
                 < self._INTERPOL_TOL_VERLUST)
+            # ebenso die Antworten auf die Druckformen (Gegenprobe 88)
+            R_f, schaetz_f = self._formen_anpassen(z, idx, loes, om,
+                                                   X[:, spalten], R)
+            gut_f = R_f is None or (
+                len(gemessen_f) >= self._INTERPOL_RUNDEN
+                and max([schaetz_f.max()]
+                        + gemessen_f[-self._INTERPOL_RUNDEN:])
+                < self._INTERPOL_TOL)
             if gut and schaetz.max() < self._INTERPOL_TOL:
-                if gut_v:
+                if gut_v and gut_f:
                     break
-                schaetz = schaetz_v
+                schaetz = schaetz_f if gut_v else schaetz_v
             wahl = []
             s_ = schaetz.copy()
             for _ in range(2):              # wo die Anpassung unsicher ist
@@ -8282,6 +8336,13 @@ class MicrophoneCapsule:
                                         / np.sum(wahr_v, axis=1)[:, None]))
                 gemessen_v.append(fehler_v if np.isfinite(fehler_v)
                                   else np.inf)
+            if R_f is not None:
+                wahr_f = np.array([_formen_3d(loes[float(om[i])])
+                                   for i in wahl])
+                fehler_f = float(np.max(np.abs(R_f[wahl] - wahr_f)
+                                        / np.abs(wahr[:, :1])))
+                gemessen_f.append(fehler_f if np.isfinite(fehler_f)
+                                  else np.inf)
             if fortschritt is not None:
                 fortschritt(len(idx) + len(wahl), max(fehler, unsicher))
         voll = np.zeros((n, X.shape[1]), dtype=complex)
@@ -8294,7 +8355,9 @@ class MicrophoneCapsule:
             float(om[i]): dict(
                 _eintrag_3d(voll[i], muster),
                 verlust=None if R_v is None else tuple(
-                    complex(v) for v in R_v[i]))
+                    complex(v) for v in R_v[i]),
+                formen=None if R_f is None else tuple(
+                    complex(v) for v in R_f[i]))
             for i in range(n) if float(om[i]) not in loes})
         return _bericht(max(e for e, _, _ in letzte),
                         sum(k for _, _, k in letzte), True)
@@ -8318,12 +8381,8 @@ class MicrophoneCapsule:
         aus = np.zeros((z.size, 3))
         if not sp:
             return aus, np.zeros(z.size)
-        F = np.concatenate([X, V[:, sp]], axis=1)
-        voll = _aaa_anpassen(z[idx], F, tol=_AAA_TOL_3D)
-        klein = _aaa_anpassen(z[idx], F, m_max=max(1, len(voll[0]) - 2),
-                              tol=_AAA_TOL_3D)
-        R, K = (np.real(_aaa_auswerten(q, z)[:, X.shape[1]:])
-                for q in (voll, klein))
+        R, K = (np.real(q) for q in _aaa_mit_leitspalten(z, idx, X,
+                                                         V[:, sp]))
         gesamt = np.sum(R, axis=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             e = np.max(np.abs(R - K), axis=1) / np.abs(gesamt)
@@ -8332,6 +8391,22 @@ class MicrophoneCapsule:
         for q, k in enumerate(sp):
             aus[:, k] = R[:, q]
         return aus, e
+
+    def _formen_anpassen(self, z, idx, loes, om, X, R_x):
+        """Antworten auf die Druckformen φ_1, φ_2, … (Gegenprobe 88) auf dem
+        ganzen Plan, wie _verluste_anpassen; (None, None) ohne sie. Bezug
+        des Fehlers ist die Antwort X_f auf gleichförmigen Druck (erste
+        Spalte von ``X`` und ihrer Anpassung ``R_x``): die hohen Formen
+        tragen wenig bei und gehen durch null."""
+        V = [_formen_3d(loes[float(om[i])]) for i in idx]
+        if any(v is None or v.size == 0 for v in V):
+            return None, None
+        R, K = _aaa_mit_leitspalten(z, idx, X, np.array(V))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            e = np.max(np.abs(R - K), axis=1) / np.abs(R_x[:, 0])
+        e = np.where(np.isfinite(e), e, np.inf)
+        e[idx] = 0.0
+        return R, e
 
     def _triplets_3d_vorab(self):
         """(Unbekannte, Triplets) des 3D-Systems je Frequenz, gezählt aus
@@ -8663,7 +8738,7 @@ class MicrophoneCapsule:
         return x
 
     def _solve_3d(self, omega, want_rear=False, weight="output",
-                  want_node=False, want_loss=False):
+                  want_node=False, want_loss=False, want_forms=False):
         """3D-Sandwich-Lösung: Ausgangs-Volumenverschiebung je Einheits-
         Außendruck, U_front = X_f·p_front + X_r·p_rear.
 
@@ -8682,7 +8757,9 @@ class MicrophoneCapsule:
         stattdessen (X_f, X_r, P_n, Q_n): Frontknotendruck und Fluss von
         der Quelle ins Netzwerk bei p_front = 1 (s. pressure_response); mit
         ``want_loss`` nur die Verluste (nf, 3) für das Eigenrauschen
-        (s. _verlustbilanz_3d). Je Frequenz wird das dünn besetzte
+        (s. _verlustbilanz_3d); mit ``want_forms`` (X_f, X_r, X_m): dazu die
+        Antworten (nf, n) auf die Druckformen φ_1, φ_2, … der Front- und
+        dann der Rückmembran (s. _antwort_3d). Je Frequenz wird das dünn besetzte
         Gesamtsystem (einteilig: 2 Filme + 2 Membranfelder, ~24k
         Unbekannte; K67-Modus mit Zwischenspalt: 3 Filme, ~30k; fein
         ein Mehrfaches) einmal LU-faktorisiert — das 3D-Modell ist damit
@@ -8714,6 +8791,7 @@ class MicrophoneCapsule:
         Pn = np.full_like(Xf, np.nan)
         Qn = np.full_like(Xf, np.nan)
         verlust = np.zeros((omega.size, 3))
+        formen = []
 
         def _film_props(h_loc, om):
             a_v = 0.5 * h_loc * np.sqrt(1j * om * RHO0 / MU_AIR)
@@ -8824,7 +8902,12 @@ class MicrophoneCapsule:
             if (want_loss and treffer is not None
                     and _verluste_3d(treffer) is None):
                 treffer = None              # Eintrag ohne Verluste
+            if (want_forms and treffer is not None
+                    and _formen_3d(treffer) is None):
+                treffer = None              # Eintrag ohne Druckformen
             if treffer is not None:
+                if want_forms:
+                    formen.append(_formen_3d(treffer))
                 if want_loss:
                     verlust[fidx] = _verluste_3d(treffer)
                 Xf[fidx], Xr[fidx], Bf[fidx], Br[fidx] = treffer[weight]
@@ -9292,10 +9375,19 @@ class MicrophoneCapsule:
                     fluss_v = None
                 x, V_verlust, q_last = self._strahlung_koppeln_3d(
                     last, x, om, phi_m, rhs_w, off_w, n_poly, enden, fluss_v)
+            # Antwort auf den Außendruck φ_m aus der Reziprozität: der Fluss
+            # q_m, den die Ausgangskraft bei φ_m erzeugt, über jω
+            # (Gegenprobe 88)
             neu = {"recip": None, "knoten": None,
+                   "formen": None if last is None else tuple(
+                       complex(v) for v in np.delete(
+                           q_last[:(n_poly + 1) * n_mem, 2],
+                           np.arange(n_mem) * (n_poly + 1)) / (1j * om)),
                    "verlust": tuple(complex(v) for v in np.add(
                        self._verlustbilanz_3d(S, x[:, 2], om), V_verlust))}
             verlust[fidx] = _verluste_3d(neu)
+            if want_forms:
+                formen.append(_formen_3d(neu))
             for w_name, w_v in w_outs.items():
                 # Elektrodenbereich (die ersten NF Membranzellen) bzw. die
                 # ganze Membran (NM Zellen)
@@ -9343,11 +9435,51 @@ class MicrophoneCapsule:
                 speicher[float(om)] = neu
         if want_loss:
             return verlust
+        if want_forms:
+            return Xf, Xr, np.array(formen)
         if want_node:
             return Xf, Xr, Pn, Qn
         if want_rear:
             return Xf, Xr, Bf, Br
         return Xf, Xr
+
+    def _antwort_3d(self, omega, theta):
+        """(X_f, X_r, p_front, p_rear) mit der Ausgangsverschiebung
+        X_f·p_front + X_r·p_rear: X je (Nω,), p je (Nω, Nθ).
+
+        Mit dem Körpermodell BEM trifft der Schall die Membran in 3D mit
+        seiner wirklichen Verteilung (Gegenprobe 88). Der Druck
+        Σ a_m·φ_m (_bem_druckformen) gibt die Verschiebung Σ a_m·X_m mit
+        den Antworten X_m auf die einzelnen Druckformen, einschließlich
+        der Strahlungslast. Zusammengefasst je Seite als Ersatzdruck
+
+            p = a_0 + Σ_{m≥1} a_m·X_m / X_0,
+
+        also dem gleichförmigen Druck mit derselben Wirkung; damit gelten
+        D_r = −X_f/X_r und G = p_rear/p_front weiter (die Auslöschung liegt
+        bei D_r = G). Vor einer Frontplatte (zwei Backplates) zählt das
+        Flächenmittel a_0, passend zu ihrer Strahlungslast. Der Rück-
+        einlass einer Ein-Membran-Kapsel bleibt sein Mittelwert.
+
+        Sonst (Kugel-/Sphäroidmodell, ohne Beugung) die Mittel über die
+        Grundmode (_source_pressures) wie in der Kette."""
+        if not (self._SCHALLVERTEILUNG_3D and self._front_rad_on()
+                and self._strahlung_bem()):
+            p_f, p_r = self._source_pressures(omega, theta)
+            return (*self._solve_3d(omega), p_f, p_r)
+        A = self._bem_druckformen(omega, theta)
+        _, p_r = self._source_pressures_fundamental(omega, theta)
+        Xf, Xr, X_m = self._solve_3d(omega, want_forms=True)
+        M = self._STRAHLUNG_POLYNOME
+        zwei = self.architecture == "dual_diaphragm"
+        p_f = A[0].copy()
+        if X_m.shape[1]:
+            p_f += np.einsum("mft,fm->ft", A[1:M],
+                             X_m[:, :M - 1] / Xf[:, None])
+        if zwei:
+            p_r = A[M] + np.einsum("mft,fm->ft", A[M + 1:],
+                                   X_m[:, M - 1:] / Xr[:, None])
+        return Xf, Xr, p_f, p_r
 
     def _source_pressures(self, omega, theta):
         """Quelldrücke p_front/p_rear, optional MODENABHÄNGIG.
@@ -11096,12 +11228,12 @@ class MicrophoneCapsule:
         f = np.atleast_1d(np.asarray(frequencies_hz, dtype=float))
         omega = 2.0 * np.pi * f
         theta = np.array([np.deg2rad(angle_deg)])
-        p_f, p_r = self._source_pressures(omega, theta)
         if self.squeeze_model == "3d":
             # 3D-Sandwich: Volumenverschiebung direkt aus dem Feldlöser
-            Xf, Xr = self._solve_3d(omega)
+            Xf, Xr, p_f, p_r = self._antwort_3d(omega, theta)
             q_mem = 1j * omega * (Xf * p_f[:, 0] + Xr * p_r[:, 0])
             return self._output_voltage(omega, q_mem)
+        p_f, p_r = self._source_pressures(omega, theta)
         T_total, T_rear = self._assemble_network(omega)
         q_mem = self._membrane_volume_velocity(omega, T_total, T_rear,
                                                p_f[:, 0], p_r[:, 0])
@@ -11189,16 +11321,15 @@ class MicrophoneCapsule:
         patterns = {}
         for f in frequencies_hz:
             omega = np.array([2.0 * np.pi * float(f)])
-            p_f2, p_r2 = self._source_pressures(omega, theta)
-            p_front, p_rear = p_f2[0], p_r2[0]
             if self.squeeze_model == "3d":
-                # 3D-Sandwich: EIN Feldlösungs-Paar (X_f, X_r) je
-                # Frequenz; die Winkelabhängigkeit steckt allein in den
-                # Quelldrücken
-                Xf3, Xr3 = self._solve_3d(omega)
-                q_mem = 1j * omega[0] * (Xf3[0] * p_front
-                                         + Xr3[0] * p_rear)
+                # 3D-Sandwich: EINE Feldlösung je Frequenz; die Winkel-
+                # abhängigkeit steckt allein in den Quelldrücken
+                Xf3, Xr3, p_f2, p_r2 = self._antwort_3d(omega, theta)
+                q_mem = 1j * omega[0] * (Xf3[0] * p_f2[0]
+                                         + Xr3[0] * p_r2[0])
             else:
+                p_f2, p_r2 = self._source_pressures(omega, theta)
+                p_front, p_rear = p_f2[0], p_r2[0]
                 T_total, T_rear = self._assemble_network(omega)
                 # Druckempfänger: winkelabhängig nur über den Druckstau an
                 # der Membran (ohne Beugung: exakte Kugel)
@@ -11246,13 +11377,12 @@ class MicrophoneCapsule:
         if not self.rear_open:
             return None
         omega = np.array([2.0 * np.pi * float(f_probe_hz)])
-        p_f, p_r = self._source_pressures(omega, np.array([np.pi]))
-        G180 = (p_r[0, 0] / p_f[0, 0]) if p_f[0, 0] != 0 else np.nan
         if self.squeeze_model == "3d":
             # 3D-Sandwich: q = jω(X_f·p_f + X_r·p_r) -> D_r = −X_f/X_r
-            Xf, Xr = self._solve_3d(omega)
+            Xf, Xr, p_f, p_r = self._antwort_3d(omega, np.array([np.pi]))
             D_r = -Xf[0] / Xr[0]
         else:
+            p_f, p_r = self._source_pressures(omega, np.array([np.pi]))
             T_tot, T_rear = self._assemble_network(omega)
             one, zero = np.ones(1), np.zeros(1)
             a = self._membrane_volume_velocity(omega, T_tot, T_rear,
@@ -11260,6 +11390,7 @@ class MicrophoneCapsule:
             b = self._membrane_volume_velocity(omega, T_tot, T_rear,
                                                zero, one)
             D_r = (-a / b)[0]
+        G180 = (p_r[0, 0] / p_f[0, 0]) if p_f[0, 0] != 0 else np.nan
         w = omega[0]
         tau_int = float(np.angle(D_r) / w)
         tau_ext = float(np.angle(G180) / w)
@@ -11300,12 +11431,12 @@ class MicrophoneCapsule:
         ang = [float(x) for x in angles_deg]
         th_list = ang + ([] if 180.0 in ang else [180.0])
         theta = np.deg2rad(np.asarray(th_list))
-        p_f, p_r = self._source_pressures(omega, theta)
         if self.squeeze_model == "3d":
-            Xf, Xr = self._solve_3d(omega)
+            Xf, Xr, p_f, p_r = self._antwort_3d(omega, theta)
             a = 1j * omega * Xf
             b = 1j * omega * Xr
         else:
+            p_f, p_r = self._source_pressures(omega, theta)
             T_tot, T_rear = self._assemble_network(omega)
             one, zero = np.ones_like(omega), np.zeros_like(omega)
             a = self._membrane_volume_velocity(omega, T_tot, T_rear,

@@ -442,10 +442,13 @@ Schreiben.
    Punkt 2. Die Reihe über 1…5 Moden (8,2/7,1/6,5/6,0/5,6 dB) flacht
    ab; mehr Moden allein schließen die Lücke nicht.
 
-5. **Richtwirkung gegen Grinnip (Gegenproben 41, 43).** Auf Achse trifft
+5. **Richtwirkung gegen Grinnip (Gegenproben 41, 43, 88).** In 3D sind
+   es gegen die Messung seit Gegenprobe 88 noch 1,4 dB (0°) und 1,9 dB
+   (90°); die folgenden Zahlen gelten für 2D. Auf Achse trifft
    der BEM-Frontfaktor Grinnips Rechnung auf 1,0 dB RMS; gegen die
    Messung (9–15 kHz) sind es 4,0 dB, Grinnips eigene Rechnung 3,1 dB —
-   beide liegen darüber. Bei 90° bleiben mit einer Mode 3,5 dB RMS
+   beide liegen darüber. Bei 90° bleiben mit einer Mode 3,4 dB RMS gegen
+   Grinnips Rechnung
    (`gp41.rest_90grad_rms`), bei 14 kHz 4,4 dB (`gp41.rest_90grad_14k`;
    vor Gegenprobe 67 3,9/4,9 dB);
    modenweise 2,4 dB (90°) und 1,7 dB (180°) gegen Grinnips Rechnung,
@@ -662,8 +665,13 @@ Schreiben.
   nur mit dem Körpermodell BEM; Kugel- und Sphäroidmodell und Rechnungen
   ohne Beugung behalten den Kolben in unendlicher Schallwand. 1D/2D
   tragen nur die Last des gleichförmigen Anteils, die wirkliche
-  Membranform rechnet 3D. Der einfallende Schall treibt die Membran auch
-  in 3D weiter mit dem Mittel über die Grundmode.
+  Membranform rechnet 3D.
+- **Verteilung des einfallenden Schalls (Gegenprobe 88):** nur in 3D mit
+  dem Körpermodell BEM; sonst treibt ihn das Mittel über die Grundmode,
+  abseits der Achse ab etwa 10 kHz um mehrere dB falsch. Auch in 3D
+  fehlen die Druckanteile, die sich über den Umfang ändern: ohne
+  Beugung geschätzt am K67-Raster bei 90° bis 8 kHz unter 0,05 dB, bei
+  12 kHz bis 0,7 dB, nahe der Auslöschung um 16 kHz mehrere dB.
 - **BEM:** der starr montierte Körper bildet einen ungedämpften
   Ringspalt-Resonator (Welligkeit 4–6 kHz, real durch die elastische
   Halterung bedämpft); offener Rückeinlass nur am glatten Zylinder
@@ -867,16 +875,16 @@ der App ~6 min bei 100 Punkten).
 Anpassung, kein Messwert**: wie oben, aber wirksamer Zwischenspalt
 45 µm statt der 40 µm des Spacers und als Außenweg der freie Kopf (BEM
 ohne Körper). Damit trifft die interne Laufzeit den Außenweg (3D 35,6
-gegen 35,0 mm; mit den 13 Kreisen nach Konvention 35,1). Ob die Hälften
+gegen 34,6 mm; mit den 13 Kreisen nach Konvention 35,1). Ob die Hälften
 wirklich so weit auseinander stehen oder eine andere Größe die ~20 %
 trägt, ist nicht belegt. 180° bei 125/250/500/1000 Hz: 3D
-−12,4/−15,5/−17,6/−17,5 dB, 2D −13,6/−16,0/−17,2/−16,9 dB (bis
+−12,3/−15,3/−17,3/−17,4 dB, 2D −13,6/−16,0/−17,2/−16,9 dB (bis
 Gegenprobe 76 −15,1/−19,3/−21,8/−21,1 dB), real (U87 Ai)
-−11/−12/−19/−23 dB; 1 kHz 90/135°: 3D −5,6/−13,7 dB, real
-−6,7/−15,5 dB; 2 kHz Minimum −15,5 dB bei 149° (real −24 dB bei 142°).
+−11/−12/−19/−23 dB; 1 kHz 90/135°: 3D −5,5/−13,5 dB, real
+−6,7/−15,5 dB; 2 kHz Minimum −15,5 dB bei 150° (real −24 dB bei 142°).
 Bei 1 kHz fehlen in 3D noch ~5,5 dB Tiefe (s. „Offene Punkte“ 9). Auf
-Achse (3D, fein): 19,7 mV/Pa bei 1 kHz (bis Gegenprobe 83 20,7; 40 µm: 18,4, noch mit
-25,4 mm und ohne Streufeld gerechnet), bei 9 kHz +5,7 dB
+Achse (3D, fein): 19,6 mV/Pa bei 1 kHz (bis Gegenprobe 83 20,7; 40 µm: 18,4, noch mit
+25,4 mm und ohne Streufeld gerechnet), bei 9 kHz +5,3 dB
 gegen 1 kHz (mit den 13 Kreisen +4,9 dB). Mit eingeschaltetem feinem
 3D-Modell ist dieser Parametersatz die **Voreinstellung beim
 App-Start**.
@@ -1406,7 +1414,7 @@ außen:
 * **Modenfaktoren aus demselben Körper (43):** mit BEM kommen alle
   Modenfaktoren aus EINEM Lösungsgang (vorher Grundmode aus dem BEM,
   höhere aus der Kugelkalotte), und Gewichtung und Kette benutzen
-  dieselben gedämpften Zweige. Gegen Grinnips Messung: 90° von 3,7 auf
+  dieselben gedämpften Zweige. Gegen Grinnips Rechnung: 90° von 3,7 auf
   2,4 dB RMS, 180° von 3,0 auf 1,7 dB.
 
 ### Spaltfilm gegen die Literatur (Gegenproben 35, 36, 37)
@@ -4111,12 +4119,13 @@ genau projiziert, nur der glatte Rest geht über das Netz.
 1 kHz 19,71 → 19,72 mV/Pa, interne Laufzeit 35,61 → 35,55 mm,
 Eigenrauschen 2,56 → 2,57 dB(A).
 
-**Gegen Messungen**, mittlere Abweichung (RMS):
+**Gegen Grinnips Rechnung** (nicht die Messung, wie hier zuerst stand;
+Vergleich mit der Messung s. Gegenprobe 88), mittlere Abweichung (RMS):
 
 | | 0° | 90° | 180° |
 |---|---|---|---|
 | Grinnip, 2D | 1,08 → 0,94 dB | 3,47 → 3,44 dB | 2,72 → 2,66 dB |
-| Grinnip, 3D (grob) | 1,30 → 1,48 dB | 3,53 → 3,25 dB | 2,60 → 2,31 dB |
+| Grinnip, 3D (grob) | 1,30 → 1,46 dB | 3,53 → 3,32 dB | 2,60 → 2,38 dB |
 
 Die Freifeldkorrektur der 4134 gegen NBS geht von 0,510 auf 0,518 dB
 RMS, ihre größte Abweichung von 0,75 auf 0,78 dB. Die Sperrklinke
@@ -4141,6 +4150,74 @@ Reziprozität, der Kolben als Grenzfall und sechs gegen acht Polynome
 (unter 0,1 dB); e) beide Schalterstellungen geben dieselben
 3D-Lösungen, der Druckgang bleibt ohne Freifeldlast, das Kugelmodell
 unverändert; f) 2D folgt der Wirkung in 3D besser als der alte Kolben.
+
+### Einfallender Schall mit seiner Verteilung (Gegenprobe 88)
+
+**Vorher.** Der einfallende Schall ging in 3D als eine Zahl je Membran
+ein: das Druckmittel, gewichtet mit der Grundmode. Weit über der Resonanz
+schwingt die Membran aber fast gleichförmig, und bei schrägem Einfall
+wechselt der Druck über der Membran das Vorzeichen.
+
+**Jetzt**, in 3D mit dem Körpermodell BEM: Der gebeugte Druck auf jeder
+Membran wird in dieselben Polynome entwickelt wie die Strahlungslast
+(`_bem_druckformen`), und jede Druckform hat ihre eigene Antwort. Diese
+Antworten kosten keine weitere Feldlösung: nach der Reziprozität sind sie
+die Flüsse, die die Ausgangskraft des Eigenrauschens (Gegenprobe 86)
+erzeugt. `_antwort_3d` fasst sie für Frequenzgang, Richtdiagramm,
+Laufzeit und Rauschen zu je einem Ersatzdruck vorn und hinten zusammen.
+1D/2D, Kugel- und Sphäroidmodell rechnen wie bisher.
+
+| Änderung der Voreinstellung (3D fein), dB | 1 kHz | 4 kHz | 8 kHz | 10 kHz | 12 kHz | 14 kHz | 16 kHz | 20 kHz |
+|---|---|---|---|---|---|---|---|---|
+| 0° | −0,04 | −0,03 | −0,2 | −0,5 | −0,9 | −0,2 | +0,4 | +0,6 |
+| 90° | −0,01 | −0,2 | −0,8 | −1,7 | −4,7 | −10,9 | −7,6 | +14,9 |
+| 180° | +0,05 | −0,4 | −0,9 | −1,4 | −2,7 | −3,8 | −3,7 | +4,8 |
+
+Bezogen ist jeder Winkel auf seinen eigenen Pegel vorher; bei 90° und
+180° ist die Kapsel dort leise (90° bei 14 kHz: 28 statt 17 dB unter 0°).
+Bei 1 kHz sind es 19,72 → 19,62 mV/Pa, das Eigenrauschen geht von 2,57 auf
+2,62 dB(A), der Außenweg von 35,0 auf 34,6 mm. Die B&K 4134 ändert sich
+um weniger als 0,1 dB: ihre steife Membran schwingt wirklich in der
+Grundmode.
+
+**Gegen Messungen**, mittlere Abweichung (RMS):
+
+| | vorher | jetzt |
+|---|---|---|
+| Grinnip, 0°, 9–15 kHz (`gp88d.grinnip_messung_0grad`) | 2,0 dB | 1,4 dB |
+| Grinnip, 90°, 1–16 kHz (`gp88d.grinnip_messung_90grad`) | 3,5 dB | 1,9 dB |
+| U 87 Ai, 4 kHz | 1,3 dB | 1,1 dB |
+| U 87 Ai, 8 kHz | 4,6 dB | 4,8 dB |
+| U 87 Ai, 16 kHz (`gp88g.k67_16k_gegen_u87`) | 3,2 dB | 3,0 dB |
+
+- **Grinnip:** Gegen Grinnips *Rechnung* wird 3D bei 0° und 180° etwas
+  schlechter (1,46 → 1,72 und 2,38 → 2,60 dB), bei 90° besser (3,32 →
+  2,15 dB). Die Rechnung liegt auf Achse selbst 3 dB neben der Messung;
+  das Modell liegt jetzt in allen drei Richtungen gleichmäßig rund 2 dB
+  darunter, die Richtwirkung stimmt.
+- **U 87 Ai:** Voreinstellung (3D grob, terzgemittelt) gegen das
+  Polardiagramm der Bedienungsanleitung (OPIN0134). Das ist das ganze
+  Mikrofon mit Korb, das Modell die freie Kapsel. Bei 16 kHz liegt das
+  Mikrofon von 80° bis 145° unter −24 dB; das Modell verfehlte das an 10
+  von 14 Winkeln, jetzt an 3. Bei 180° sind es −17,7 statt −14,1 dB (real
+  −18,3). Bei 15–75° ist kaum ein Unterschied: vorher fiel der Pegel zu
+  langsam, jetzt etwas zu schnell.
+- **Offen:** Bei 8 kHz ist das Modell zwischen 60° und 110° um 2–6 dB zu
+  leise, vorher wie jetzt. Die Ursache ist nicht bekannt.
+
+**Rechenzeit.** Die Interpolation braucht für die Voreinstellung gleich
+viele Frequenzen wie vorher (97 von 406) und rund 4 % mehr Zeit; ohne
+Interpolation kommt keine Feldlösung hinzu.
+
+**Geprüft (Gegenprobe 88):** a) Reziprozität der ganzen Kapsel: das
+Integral des Richtdiagramms über alle Richtungen ist die Leistung, die
+sie am Ausgang angetrieben abstrahlt, an drei Bauformen auf 10⁻³ (mit dem
+Mittel über die Grundmode mehr als 3 % daneben); b) die Antworten gegen
+direkt gerechnete mit dem Außendruck als rechter Seite, auf 10⁻⁹; c) im
+Tiefton keine Änderung, sechs gegen acht Polynome unter 0,1 dB; d)
+Grinnips Messung; e) alle Auswertungen rechnen dasselbe, `modal_source`
+wirkt nicht zusätzlich, Kugelmodell bitgleich; f) Interpolation; g) U 87
+Ai.
 
 ## Verlustmechanismen (vollständig erfasst)
 
