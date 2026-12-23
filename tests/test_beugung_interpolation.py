@@ -87,25 +87,23 @@ def test_gp84b_matrixaufbau():
     """Gegenprobe 84 b: der reelle, geblockte Aufbau gegen den Kern in
     Lehrbuchform (komplexe Exponentialfunktion), Zeile für Zeile."""
     k = _k67()
-    el = k._bem_geometry()["elems"]
+    n = k._bem_geometry()["netz"]
     cphi, wphi = K._bem_phi_quad()
-    q = np.array([0, 7, 20, 33, 50])
-    xr, xz = el["mid_r"][q], el["mid_z"][q]
+    q = np.array([0, 7, 20, 33, n["r"].size - 1])
+    x, z = n["r"][q], n["z"][q]
+    r, zs = n["r"][:, None], n["z"][:, None]
     abw = 0.0
     for kw, statisch in ((55.0, False), (430.0, False), (0.0, True)):
-        ist = K._bem_ring_rows(kw, xr, xz, el, cphi, wphi, static=statisch)
-        soll = np.zeros_like(ist)
+        ist = K._bem_zeilen(kw, x, z, n, None, cphi, wphi, statisch)
+        soll = np.zeros((q.size, n["r"].size), dtype=complex)
         for i in range(q.size):
-            for g in range(4):
-                gr, gz = el["gr"][:, g, None], el["gz"][:, g, None]
-                R = np.sqrt((xz[i] - gz)**2 + xr[i]**2 + gr**2
-                            - 2 * xr[i] * gr * cphi)
-                n = (el["nr"][:, None] * (gr - xr[i] * cphi)
-                     + el["nz"][:, None] * (gz - xz[i]))
-                kern = (n * (1j * kw * R - 1) * np.exp(1j * kw * R)
-                        / (4 * np.pi * R**3))
-                soll[i] += (np.sum(kern * gr * wphi, axis=1)
-                            * K._BEM_W4[g] * el["L"])
+            R = np.sqrt((z[i] - zs)**2 + x[i]**2 + r**2
+                        - 2 * x[i] * r * cphi)
+            normal = (n["nr"][:, None] * (r - x[i] * cphi)
+                      + n["nz"][:, None] * (zs - z[i]))
+            kern = (normal * (1j * kw * R - 1) * np.exp(1j * kw * R)
+                    / (4 * np.pi * np.maximum(R, 1e-15)**3))
+            soll[i] = np.sum(kern * r * wphi, axis=1) * n["ds"]
         abw = max(abw, float(np.max(np.abs(ist - soll))
                              / np.max(np.abs(soll))))
     assert abw < 1e-12, f"Matrixaufbau {abw:.1e}"

@@ -465,8 +465,8 @@ Schreiben.
 7. **Freifeldkorrektur der 4134 im Hochton (Gegenprobe 64).** Gegen die
    NBS-Messung (4134 ohne Gitter) trifft das BEM der flachen Stirnfläche
    den Tiefton auf 0,12 dB, liegt aber im Hochton bis 0,8 dB darüber
-   (`gp64.rms_bem_gegen_nbs` 0,53 dB, vor Gegenprobe 65 0,58 dB).
-   Ausgeschlossen: BEM-Netz und Winkelquadratur (≤ 0,03 dB), die
+   (`gp64.rms_bem_gegen_nbs` 0,51 dB, vor Gegenprobe 65 0,58 dB).
+   Ausgeschlossen: BEM-Netz und Winkelquadratur (Gegenprobe 85), die
    Gewichtung mit der Grundmode (das reziproke Gewicht des 3D-Felds
    weicht 0,02 dB ab), die Stablänge ab 30 mm (≤ 0,3 dB); die
    Strahlungslast steckt seit Gegenprobe 65 richtig nur im Freifeldgang.
@@ -998,8 +998,8 @@ d_eff läuft mit dem Montagespalt von 16,9 mm (5 mm Spalt) über
 entspricht ~7 mm Spalt, genau der realen Sattelmontage**. Damit ist
 der Kugel-Standard quantitativ begründet, und abweichende Aufbauten
 (Messabstand zum Body, Grenzflächen-Montagen) sind ehrlich rechenbar.
-Kosten: ~1–2 s je Frequenzpunkt (~200 Elemente), Ergebnisse werden
-gecacht.
+Kosten: ~0,1 s je Frequenzpunkt (~150 Netzpunkte, Gegenprobe 85),
+Ergebnisse werden gecacht.
 
 **BEM-Frontfaktor (Gegenprobe 26):** Im BEM-Modus kommt auch der
 **Antrieb der Frontmembran** aus demselben Lösungsgang: das exakte
@@ -3976,9 +3976,52 @@ Schalter in der App.
 um höchstens 0,4 %; drei liegen damit etwas weiter von der Messung
 (größte: Gegenprobe 64, RMS gegen NBS 0,531 → 0,533 dB).
 
-**Offen:** das Netz. Gegen ein dreifach feineres liegt der Druck an der
-K67 mit Körper bis 20 kHz 1–2 % daneben, bei 23,7 kHz 8 %. Ein feineres
-Netz verschiebt alle Werte mit BEM-Körper und ist nicht umgesetzt.
+Der hier noch offene Netzfehler ist mit Gegenprobe 85 behoben; dort
+stehen auch die heutigen Rechenzeiten.
+
+### Beugung (BEM): Netz höherer Ordnung (Gegenprobe 85)
+
+Der Druck auf der Kapsel hing noch am Netz: 1 mm lange Elemente am Kopf,
+1,6 mm am Körper, je Element ein konstanter Druck, und der Membranrand
+fiel zwischen zwei Elemente. Kürzere Elemente helfen nur langsam (halbe
+Länge, rund halber Fehler) und kosten quadratisch.
+
+**Jetzt** ist der Druck je Abschnitt ein Polynom durch vier Gauß-Punkte,
+die zugleich Aufpunkte sind (Nyström-Verfahren, `_bem_netz`). Die
+Abschnitte sind bis 7 mm lang, höchstens 0,4 Körperradien, und an den
+Kanten fein. Verrundungen werden exakt statt als Polygon gerechnet.
+Nahe Abschnitte werden zum Aufpunkt hin feiner integriert (`_bem_nah`),
+und der Membranrand schneidet seinen Abschnitt genau an
+(`_bem_flaeche`).
+
+Größter Fehler des Drucks auf Front und Rückseite (0/90/180°) bis
+23,7 bzw. 24 kHz, bezogen auf den einfallenden Druck und gegen ein viel
+feineres Netz:
+
+| Kopf | Elemente vorher | Fehler | Netzpunkte jetzt | Fehler |
+|---|---|---|---|---|
+| K67 frei | 56 | 0,3 % | 44 | 0,01 % |
+| K67 mit Körper Ø 56 mm | 153 | 9 % | 144 | 0,2 % |
+| B&K 4134, COMSOL-Maße | 52 | 1,8 % | 80 | 0,1 % |
+
+| App-Rechnung in 2D, 400 Punkte, ein Kern | aus | an |
+|---|---|---|
+| K67 frei | 14,5 s | 5,2–5,8 s |
+| K67 mit Körper Ø 56 mm | 71 s | 15,5 s |
+
+**Geprüft (Gegenprobe 85):** a) vier Köpfe gegen ein Netz mit mehr als
+doppelter Punktzahl, höchstens 0,18 % (Grenze 0,3 %); b) das alte
+Verfahren als eigener zweiter Löser nähert sich mit kürzeren Elementen
+dem neuen Ergebnis: Abstand 3,1·10⁻³ / 7,7·10⁻⁴ / 1,7·10⁻⁴ bei
+1 / 0,5 / 0,25 mm; c) die Frontgewichte ergeben genau die
+Membranfläche. Die exakten Reihen (Kugel, Sphäroid; Gegenproben 21, 26,
+44) trifft das neue Netz mit unveränderten Schwellen.
+
+**Verschoben** hat sich die Voreinstellung (3D) von vorn um höchstens
+0,015 dB und bei 180° um höchstens 0,17 dB; 1 kHz 19,72 → 19,71 mV/Pa.
+Die Vergleiche mit Messungen rücken etwas näher: 4134 gegen NBS
+0,533 → 0,510 dB RMS, größte Abweichung 0,79 → 0,75 dB; Grinnip bei 90°
+3,50 → 3,47 dB RMS.
 
 ## Verlustmechanismen (vollständig erfasst)
 

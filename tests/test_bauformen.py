@@ -791,8 +791,8 @@ def test_gp46_laufzeit_und_rauschintegral():
             fabric_rear_rayl=0.0, body_diameter=34e-3, squeeze_model="1d",
             axial_body_model="bem")
         c46 = MicrophoneCapsule(**g46)          # Kopf UND Körper
-        n46 = c46._bem_geometry()["elems"]["L"].size
-        assert n46 > 100, f"Kopf+Körper muss viele Elemente haben ({n46})"
+        n46 = c46._bem_geometry()["netz"]["r"].size
+        assert n46 > 100, f"Kopf+Körper muss viele Netzpunkte haben ({n46})"
         f46 = np.array([200.0, 1000.0, 5000.0, 12000.0])
         om46 = 2.0 * np.pi * f46
         th46 = np.array([0.0, 0.5 * np.pi, np.pi])

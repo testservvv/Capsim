@@ -286,11 +286,11 @@ _BEM_RAND = {}
 _BEM_RAND_MAX = 64_000_000
 
 
-def _bem_randspeicher(elems, chief, cphi, wphi):
+def _bem_randspeicher(netz, chief, cphi, wphi):
     """Speicher der Randlösungen für diese Kontur (Gegenprobe 74).
 
-    Die BEM-Randlösung hängt nur an der Kontur (Elemente samt Gauß-
-    Knoten, CHIEF-Punkte), der φ-Quadratur und k = ω/c. Der Schlüssel ist
+    Die BEM-Randlösung hängt nur an der Kontur (Netzpunkte, Normalen,
+    Bogengewichte, CHIEF-Punkte), der φ-Quadratur und k = ω/c. Der Schlüssel ist
     deshalb der Fingerabdruck genau dieser Felder (und der Schall-
     geschwindigkeit): eine Kapsel mit anderen Löchern, anderer Spannung
     oder anderer Folie, aber demselben Kopf und Körper findet die
@@ -298,9 +298,9 @@ def _bem_randspeicher(elems, chief, cphi, wphi):
     Doppelmembran über die Kopflänge in die Kontur ein); eine injizierte
     Kontur (Gegenproben 21/26/44) hat ihren eigenen Speicher."""
     h = hashlib.sha256()
-    for k in sorted(elems):
+    for k in ("r", "z", "nr", "nz", "ds"):
         h.update(k.encode())
-        h.update(np.ascontiguousarray(elems[k], dtype=float).tobytes())
+        h.update(np.ascontiguousarray(netz[k], dtype=float).tobytes())
     for teil in (chief, cphi, wphi, [C_AIR]):
         h.update(np.ascontiguousarray(teil, dtype=float).tobytes())
     schluessel = h.hexdigest()
@@ -5479,14 +5479,20 @@ class MicrophoneCapsule:
     # Innenpunkte, Least-Squares). Verrundete Kanten (Fillets) halten
     # die Fläche glatt; auf ebenen Flächenstücken verschwindet der
     # Doppelschichtkern koplanarer Paare exakt.
+    # Genauigkeit: gegen ein viel feineres Netz höchstens 0,2 % des
+    # Drucks bis 24 kHz (Gegenprobe 85).
     # Validiert (Gegenprobe 21): Kugelkontur trifft die Morse-Reihe und
     # Sphäroidkontur die Sphäroid-Reihe auf < 1e-3 über das Band.
     # ------------------------------------------------------------------
     _BEM_NPHI = 96
-    # Obergrenze der Meridian-Elementlänge; in _bem_geometry zusätzlich mit
-    # der Körpergröße skaliert. Als Klassenkonstante, damit die Gitter-
-    # konvergenz prüfbar ist (Gegenprobe 41).
-    _BEM_H_MAX = 1.0e-3
+    # Netz (Gegenprobe 85): Gauß-Punkte je Abschnitt, größte Abschnitts-
+    # länge [m] und relativ zum Körperradius, Wachstum neben den Kanten.
+    # Als Klassenkonstanten, damit die Netzkonvergenz prüfbar ist
+    # (Gegenproben 41, 44, 85).
+    _BEM_P = 4
+    _BEM_H_MAX = 7.0e-3
+    _BEM_H_REL = 0.4
+    _BEM_WACHSTUM = 2.5
     # Innenpunkte je Körper gegen die irregulären Frequenzen (CHIEF,
     # Gegenprobe 84) und ihr Gewicht in der Ausgleichsrechnung: mit
     # Gewicht 1 blieben am Körper Ø 56 mm bis 9 % Rest, mit 10 liegt der
@@ -5504,57 +5510,158 @@ class MicrophoneCapsule:
     _BEM_IP_RUNDEN = 2
     _BEM_IP_MAX = 120
     _BEM_IP_MIN = 40
-    _BEM_G4 = np.array([-0.8611363116, -0.3399810436,
-                        0.3399810436, 0.8611363116])
-    _BEM_W4 = np.array([0.3478548451, 0.6521451549,
-                        0.6521451549, 0.3478548451]) / 2.0
+
+    # NETZ (Gegenprobe 85). Die Kontur ist eine Liste von Stücken, von der
+    # Achse (oben, größtes z) zur Achse (unten); dann zeigt die Normale
+    # (−dz, dr) nach außen:
+    #     ("line", p0, p1), ("arc", Mitte, Radius, a0, a1) oder
+    #     ("kurve", fn, Länge) mit fn(t) = (r, z, dr/dt, dz/dt), t = 0…1.
+    # Jedes Stück wird in Abschnitte geteilt, neben Bögen fein und zur
+    # Mitte hin wachsend; je Abschnitt _BEM_P Gauß-Punkte. Sie sind
+    # Aufpunkte und Quadraturpunkte zugleich (Nyström), der Druck ist je
+    # Abschnitt ein Polynom vom Grad _BEM_P − 1 und die Geometrie exakt.
+    # Bis Gegenprobe 84 waren es konstante Elemente auf einem Polygon,
+    # 1 mm (Kopf) und 1,6 mm (Körper) lang.
+    @staticmethod
+    def _bem_stueck(stueck):
+        """(fn, Länge) eines Konturstücks."""
+        if stueck[0] == "line":
+            (r0, z0), (r1, z1) = stueck[1], stueck[2]
+
+            def fn(t):
+                e = np.ones_like(t)
+                return (r0 + (r1 - r0) * t, z0 + (z1 - z0) * t,
+                        (r1 - r0) * e, (z1 - z0) * e)
+            return fn, float(np.hypot(r1 - r0, z1 - z0))
+        if stueck[0] == "arc":
+            (rm, zm), R, a0, a1 = stueck[1:]
+
+            def fn(t):
+                a = a0 + (a1 - a0) * t
+                c, s = R * np.cos(a), R * np.sin(a)
+                return rm + c, zm + s, -s * (a1 - a0), c * (a1 - a0)
+            return fn, float(abs(a1 - a0) * R)
+        return stueck[1], float(stueck[2])
 
     @staticmethod
-    def _bem_contour(segments, rf=0.8e-3, h=1.0e-3):
-        """Meridian-Polylinie aus Linien-/Bogenstücken (Ecken verrundet).
+    def _bem_punkte(abschnitt, y):
+        """(r, z, nr, nz, ds/dy) eines Abschnitts (fn, t0, t1) bei y."""
+        fn, t0, t1 = abschnitt
+        r, z, dr, dz = fn(t0 + (t1 - t0) * np.asarray(y, dtype=float))
+        v = np.hypot(dr, dz)
+        return r, z, -dz / v, dr / v, v * (t1 - t0)
 
-        ``segments``: Liste von ("line", p0, p1) / ("arc", cen, r, a0, a1);
-        Rückgabe: (M, 2)-Punktfolge. Die Kontur muss von der Achse (oben,
-        größtes z) zur Achse (unten) laufen — dann zeigt die Normale
-        (-dz, dr)/L nach außen.
-        """
-        pts = [segments[0][1] if segments[0][0] == "line" else None]
+    @staticmethod
+    def _bem_lagrange(xg, y):
+        """Lagrange-Polynome der Stützstellen xg an den Stellen y."""
+        return np.stack([np.prod([(y - b) / (a - b) for b in xg if b != a],
+                                 axis=0) for a in xg], axis=1)
 
-        def _line(p0, p1):
-            n = max(2, int(np.hypot(p1[0] - p0[0], p1[1] - p0[1]) / h))
-            for i in range(1, n + 1):
-                pts.append((p0[0] + (p1[0] - p0[0]) * i / n,
-                            p0[1] + (p1[1] - p0[1]) * i / n))
+    @classmethod
+    def _bem_gauss(cls):
+        x, w = np.polynomial.legendre.leggauss(cls._BEM_P)
+        return 0.5 * (x + 1.0), 0.5 * w
 
-        def _arc(cen, r, a0, a1, n=7):
-            for i in range(1, n + 1):
-                a = a0 + (a1 - a0) * i / n
-                pts.append((cen[0] + r * np.cos(a), cen[1] + r * np.sin(a)))
-
-        for seg in segments:
-            if seg[0] == "line":
-                _line(seg[1], seg[2])
+    @classmethod
+    def _bem_netz(cls, kontur, h):
+        """Netz einer Kontur mit Abschnitten bis zur Länge ``h``: Punkte
+        r, z, Normalen nr, nz, Bogengewichte ds und die Abschnitte."""
+        teile = [cls._bem_stueck(x) for x in kontur]
+        n_t = [max(1, int(np.ceil(L / h - 1e-9))) for _, L in teile]
+        for i, x in enumerate(kontur):              # höchstens 90° je Bogen
+            if x[0] == "arc":
+                n_t[i] = max(n_t[i], int(np.ceil(abs(x[4] - x[3])
+                                                 / (0.5 * np.pi) - 1e-9)))
+        abschnitte = []
+        for i, (fn, L) in enumerate(teile):
+            if kontur[i][0] == "line":
+                x = np.linspace(0.0, L, 2001)
+                d = np.full(x.size, h)
+                for q, weg in ((i - 1, x), (i + 1, L - x)):
+                    if 0 <= q < len(kontur) and kontur[q][0] != "line":
+                        d = np.minimum(d, teile[q][1] / n_t[q]
+                                       + (cls._BEM_WACHSTUM - 1.0) * weg)
+                c = np.concatenate([[0.0], np.cumsum(
+                    0.5 * (1.0 / d[1:] + 1.0 / d[:-1]) * np.diff(x))])
+                m = max(1, int(np.ceil(c[-1] - 1e-9)))
+                t = np.interp(np.linspace(0.0, c[-1], m + 1), c, x) / L
             else:
-                _arc(seg[1], seg[2], seg[3], seg[4])
-        return np.array(pts)
+                t = np.linspace(0.0, 1.0, n_t[i] + 1)
+            abschnitte += [(fn, a, b) for a, b in zip(t[:-1], t[1:])]
+        xg, wg = cls._bem_gauss()
+        P = [cls._bem_punkte(a, xg) for a in abschnitte]
+        r, z, nr, nz, v = np.concatenate([np.array(q) for q in P], axis=1)
+        return dict(r=r, z=z, nr=nr, nz=nz, ds=v * np.tile(wg, len(P)),
+                    abschnitte=abschnitte)
 
-    @staticmethod
-    def _bem_elems(pts):
-        """Konstante Elemente: Mittelpunkte, Außennormalen, Längen,
-        Gauß-Knoten (4 je Element) entlang des Meridians."""
-        p0, p1 = pts[:-1], pts[1:]
-        d = p1 - p0
-        L = np.hypot(d[:, 0], d[:, 1])
-        ok = L > 1e-12
-        p0, d, L = p0[ok], d[ok], L[ok]
-        mid = p0 + 0.5 * d
-        G4 = MicrophoneCapsule._BEM_G4
-        return dict(
-            mid_r=mid[:, 0], mid_z=mid[:, 1],
-            nr=-d[:, 1] / L, nz=d[:, 0] / L, L=L,
-            gr=mid[:, 0][:, None] + 0.5 * d[:, 0][:, None] * G4[None, :],
-            gz=mid[:, 1][:, None] + 0.5 * d[:, 1][:, None] * G4[None, :],
-        )
+    @classmethod
+    def _bem_nah(cls, netz, x, z, selbst):
+        """Nahquadratur: für jeden Aufpunkt (x, z), der näher an einem
+        Abschnitt liegt als dessen Länge, dort zum nächsten Punkt hin
+        geviertelte Teilstücke statt der Netzpunkte. ``selbst``: die
+        Aufpunkte sind die Netzpunkte."""
+        xg, wg = cls._bem_gauss()
+        p = xg.size
+        zeile, spalte, start, ziel, teile, B = [], [], [], [], [], []
+        n = 0
+        y65 = np.linspace(0.0, 1.0, 65)
+        for j, a in enumerate(netz["abschnitte"]):
+            rr, zz, _, _, v = cls._bem_punkte(a, y65)
+            D = np.hypot(x[:, None] - rr, z[:, None] - zz)
+            abst, laenge = D.min(axis=1), float(np.mean(v))
+            for i in np.nonzero(abst < laenge)[0]:
+                eigen = selbst and i // p == j
+                y0 = float(xg[i - j * p] if eigen
+                           else y65[int(np.argmin(D[i]))])
+                tiefe = 3 if eigen else int(np.clip(np.ceil(np.log2(
+                    laenge / max(abst[i], 1e-12))), 1, 3))
+                f = 0.25 ** np.arange(1, tiefe + 1)
+                kn = np.unique(np.concatenate(
+                    [[0.0, 1.0, y0], y0 * (1.0 - f), y0 + (1.0 - y0) * f]))
+                b = np.diff(kn)
+                y = (kn[:-1, None] + b[:, None] * xg).ravel()
+                r_, z_, nr, nz, v_ = cls._bem_punkte(a, y)
+                teile.append(np.array(
+                    [r_, z_, nr, nz, v_ * (b[:, None] * wg).ravel()]))
+                B.append(cls._bem_lagrange(xg, y))
+                zeile.append(i)
+                spalte.append(j * p)
+                start.append(n)
+                ziel.append(np.full(y.size, i))
+                n += y.size
+        if not zeile:
+            return None
+        return dict(zeile=np.array(zeile), spalte=np.array(spalte),
+                    start=np.array(start), ziel=np.concatenate(ziel),
+                    punkte=np.concatenate(teile, axis=1),
+                    B=np.concatenate(B))
+
+    @classmethod
+    def _bem_flaeche(cls, netz, z, a, n_kopf):
+        """Quadratur der ebenen Stirnfläche bei z über 0 ≤ r ≤ a:
+        (r_q, W) mit ∫ψ·u dS = ψ(r_q) @ W @ u. Der Rand a schneidet
+        seinen Abschnitt genau an."""
+        xg, _ = cls._bem_gauss()
+        x16, w16 = np.polynomial.legendre.leggauss(16)
+        x16, w16 = 0.5 * (x16 + 1.0), 0.5 * w16
+        p, r_q, W = xg.size, [], []
+        for j, ab in enumerate(netz["abschnitte"][:n_kopf // p]):
+            r01, z01 = cls._bem_punkte(ab, np.array([0.0, 1.0]))[:2]
+            if np.max(np.abs(z01 - z)) > 1e-9:
+                continue
+            ya, yb = np.sort(np.clip((np.array([0.0, a]) - r01[0])
+                                     / (r01[1] - r01[0]), 0.0, 1.0))
+            if yb <= ya:
+                continue
+            y = ya + (yb - ya) * x16
+            r, _, _, _, v = cls._bem_punkte(ab, y)
+            w = np.zeros((y.size, netz["r"].size))
+            w[:, j * p:(j + 1) * p] = (
+                (2.0 * np.pi * r * v * (yb - ya) * w16)[:, None]
+                * cls._bem_lagrange(xg, y))
+            r_q.append(r)
+            W.append(w)
+        return np.concatenate(r_q), np.concatenate(W)
 
     @classmethod
     def _bem_innenpunkte(cls, R, z0, z1):
@@ -5582,41 +5689,52 @@ class MicrophoneCapsule:
         return np.cos(phi), w
 
     @staticmethod
-    def _bem_ring_rows(k, xr, xz, elems, cphi, wphi, static=False):
-        """Zeilenblock des Ringkern-Operators: für Aufpunkte (xr, xz)
-        [Form (B,)] die Integrale ∮ ∂G/∂n_y dS über alle Elemente.
-        Rückgabe (B, N)."""
-        W4 = MicrophoneCapsule._BEM_W4
-        faktor = elems["gr"] * W4 * elems["L"][:, None] / (4.0 * np.pi)
-        gr = elems["gr"][None, :, :, None]           # (1, N, 4, 1)
-        gz = elems["gz"][None, :, :, None]
-        nr = elems["nr"][None, :, None, None]
-        nz = elems["nz"][None, :, None, None]
-        B, N = xr.size, elems["L"].size
-        aus = np.empty((B, N), dtype=complex)
-        # Kleine Zeilenblöcke (bleiben im Prozessor-Cache) und reelle
-        # Rechnung (Sinus/Kosinus statt komplexer Exponentialfunktion):
-        # zusammen 2–3-mal so schnell (Gegenprobe 84)
-        for b0 in range(0, B, 4):
-            x = xr[b0:b0 + 4, None, None, None]
-            z = xz[b0:b0 + 4, None, None, None]
-            R2 = (z - gz)**2 + x**2 + gr**2 - (2.0 * x * gr) * cphi
-            np.maximum(R2, 1e-30, out=R2)
-            R = np.sqrt(R2)
-            # n·(y − x)·w/R³
-            g = nr * gr + nz * (gz - z) - (nr * x) * cphi
-            g *= wphi / (R2 * R)
-            if static:
-                aus[b0:b0 + 4] = -np.sum(np.sum(g, axis=-1) * faktor, axis=-1)
-                continue
-            # (jkR − 1)·e^{jkR}
-            kR = k * R
-            co, si = np.cos(kR), np.sin(kR)
-            re = np.einsum("ijkl,ijkl->ijk", g, -co - kR * si)
-            im = np.einsum("ijkl,ijkl->ijk", g, kR * co - si)
-            aus[b0:b0 + 4] = (np.sum(re * faktor, axis=-1)
-                              + 1j * np.sum(im * faktor, axis=-1))
-        return aus
+    def _bem_kern(k, x, z, r, zs, nr, nz, cphi, wphi, statisch=False):
+        """Ringkern ∮ ∂G/∂n_y dφ·r vom Kontur- zum Aufpunkt; x, z
+        (Aufpunkte) und r, zs, nr, nz (Konturpunkte) werden gegeneinander
+        ausgebreitet. Reelle Rechnung (Sinus/Kosinus statt komplexer
+        Exponentialfunktion, Gegenprobe 84)."""
+        x, z, r_, zs, nr, nz = (q[..., None] for q in (x, z, r, zs, nr, nz))
+        R2 = (z - zs)**2 + x**2 + r_**2 - (2.0 * x * r_) * cphi
+        np.maximum(R2, 1e-30, out=R2)
+        R = np.sqrt(R2)
+        # n·(y − x)·w/R³
+        g = nr * r_ + nz * (zs - z) - (nr * x) * cphi
+        g *= wphi / (R2 * R)
+        f = r / (4.0 * np.pi)
+        if statisch:
+            return -np.sum(g, axis=-1) * f
+        # (jkR − 1)·e^{jkR}
+        kR = k * R
+        co, si = np.cos(kR), np.sin(kR)
+        return f * (np.einsum("...l,...l->...", g, -co - kR * si)
+                    + 1j * np.einsum("...l,...l->...", g, kR * co - si))
+
+    @classmethod
+    def _bem_zeilen(cls, k, x, z, netz, nah, cphi, wphi, statisch=False):
+        """Zeilen des Doppelschicht-Operators für die Aufpunkte (x, z):
+        (B, N), angewandt auf die Druckwerte an den Netzpunkten."""
+        A = np.empty((x.size, netz["r"].size),
+                     dtype=float if statisch else complex)
+        quelle = [netz[q] for q in ("r", "z", "nr", "nz")]
+        # kleine Blöcke bleiben im Prozessor-Cache
+        for b in range(0, x.size, 4):
+            A[b:b + 4] = cls._bem_kern(
+                k, x[b:b + 4, None], z[b:b + 4, None],
+                *(q[None] for q in quelle), cphi, wphi, statisch)
+        A *= netz["ds"]
+        if nah is not None:
+            i, w = nah["ziel"], np.empty(nah["ziel"].size, dtype=A.dtype)
+            for b in range(0, w.size, 512):
+                q = slice(b, b + 512)
+                w[q] = cls._bem_kern(k, x[i[q]], z[i[q]],
+                                     *nah["punkte"][:4, q], cphi, wphi,
+                                     statisch)
+            w *= nah["punkte"][4]
+            A[nah["zeile"][:, None],
+              nah["spalte"][:, None] + np.arange(nah["B"].shape[1])] = \
+                np.add.reduceat(w[:, None] * nah["B"], nah["start"], axis=0)
+        return A
 
     def _bem_geometry(self):
         """Kontur Kapselkopf (+ optionaler Körperzylinder), Membranmasken,
@@ -5625,51 +5743,46 @@ class MicrophoneCapsule:
             return self._bem_geo
         Rh, zf = self.R_body, 0.5 * self._bem_head_len
         zr = -zf
-        # Kantenverrundung und Elementlänge SKALIEREN mit dem Körper, damit
-        # die Kontur für jede Baugröße gültig bleibt (rf < R und
-        # 2·rf < Länge sind damit automatisch erfüllt). Für Körper ab
-        # ~4 mm Radius/Länge greifen die alten festen Werte unverändert.
+        # Kantenverrundung und Abschnittslänge SKALIEREN mit dem Körper,
+        # damit die Kontur für jede Baugröße gültig bleibt (rf < R und
+        # 2·rf < Länge sind damit automatisch erfüllt).
         rf = min(0.8e-3, 0.2 * Rh, 0.2 * self._bem_head_len)
-        h_el = min(self._BEM_H_MAX, 0.35 * Rh)
-        segs = [("line", (0.0, zf), (Rh - rf, zf)),
-                ("arc", (Rh - rf, zf - rf), rf, np.pi / 2, 0.0),
-                ("line", (Rh, zf - rf), (Rh, zr + rf)),
-                ("arc", (Rh - rf, zr + rf), rf, 0.0, -np.pi / 2),
-                ("line", (Rh - rf, zr), (0.0, zr))]
-        pts = self._bem_contour(segs, rf=rf, h=h_el)
-        elems = self._bem_elems(pts)
-        n_head = elems["L"].size
+
+        def _zylinder(R, oben, unten):
+            return [("line", (0.0, oben), (R - rf, oben)),
+                    ("arc", (R - rf, oben - rf), rf, 0.5 * np.pi, 0.0),
+                    ("line", (R, oben - rf), (R, unten + rf)),
+                    ("arc", (R - rf, unten + rf), rf, 0.0, -0.5 * np.pi),
+                    ("line", (R - rf, unten), (0.0, unten))]
+
+        def _laenge(R):
+            return min(self._BEM_H_MAX, self._BEM_H_REL * R)
+        netz = self._bem_netz(_zylinder(Rh, zf, zr), _laenge(Rh))
+        n_head = netz["r"].size
         chief = self._bem_innenpunkte(Rh, zr, zf)
         if self.bem_body_diameter > 0.0:
             Rb = 0.5 * self.bem_body_diameter
             z0 = zr - self.bem_body_gap
             z1 = z0 - self.bem_body_length
-            segs_b = [("line", (0.0, z0), (Rb - rf, z0)),
-                      ("arc", (Rb - rf, z0 - rf), rf, np.pi / 2, 0.0),
-                      ("line", (Rb, z0 - rf), (Rb, z1 + rf)),
-                      ("arc", (Rb - rf, z1 + rf), rf, 0.0, -np.pi / 2),
-                      ("line", (Rb - rf, z1), (0.0, z1))]
-            eb = self._bem_elems(self._bem_contour(segs_b, h=1.6e-3))
-            elems = {kk: np.concatenate([elems[kk], eb[kk]], axis=0)
-                     for kk in elems}
+            koerper = self._bem_netz(_zylinder(Rb, z0, z1), _laenge(Rb))
+            netz = {q: (netz[q] + koerper[q] if q == "abschnitte"
+                        else np.concatenate([netz[q], koerper[q]]))
+                    for q in netz}
             chief += self._bem_innenpunkte(Rb, z1, z0)
-        mr, mz = elems["mid_r"], elems["mid_z"]
-        w_area = 2.0 * np.pi * mr * elems["L"]
-        front = (np.abs(mz - zf) < 1e-6) & (mr <= self.a_mem)
+        front = self._bem_flaeche(netz, zf, self.a_mem, n_head)
         if self.architecture == "dual_diaphragm":
             # Rückseite ist die zweite MEMBRAN: Galerkin-Projektion mit
             # demselben Modengewicht wie vorn, sonst wäre G nicht das
             # Verhältnis zweier gleichartiger Antriebe.
-            rear = ((np.abs(mz - zr) < 1e-6) & (mr <= self.a_mem)
-                    & (np.arange(mr.size) < n_head))
-            w_rear = w_area * rear * self._membrane_mode_weight(mr)
+            r_q, W = self._bem_flaeche(netz, zr, self.a_mem, n_head)
+            w_rear = self._membrane_mode_weight(r_q) @ W
         else:
-            w_rear = self._bem_rear_inlet_weights(elems, n_head, zf, zr, rf)
-        self._bem_geo = dict(elems=elems, chief=chief, w_area=w_area,
-                             front=front, w_rear=w_rear, n_head=n_head)
+            w_rear = self._bem_rear_inlet_weights(netz, n_head, zf, zr, rf)
+        self._bem_geo = dict(netz=netz, chief=chief, front=front,
+                             w_rear=w_rear, n_head=n_head)
         return self._bem_geo
 
-    def _bem_rear_inlet_weights(self, elems, n_head, zf, zr, rf):
+    def _bem_rear_inlet_weights(self, netz, n_head, zf, zr, rf):
         """Gewichte des RÜCKWÄRTIGEN EINLASSES auf der Kapselkontur.
 
         Gegenstück zum Ring der Kugelrechnung (_diffraction_factors,
@@ -5689,41 +5802,30 @@ class MicrophoneCapsule:
         Warum ein Ring und kein Flächenmittel: die m=0-Formulierung löst
         bereits den azimutal gemittelten Oberflächendruck — genau das,
         was ein Kranz gleichmäßig verteilter Bohrungen akustisch
-        abgreift. Am Mantel wird zwischen den beiden benachbarten
-        Elementringen LINEAR in z interpoliert, damit das Ergebnis nicht
-        an der Elementteilung hängt (Gegenprobe 44). Kein Modengewicht:
-        dort sitzt keine Membran, sondern Löcher.
+        abgreift. Am Mantel wird der Druck an genau dieser Tiefe aus dem
+        Polynom seines Abschnitts gelesen, damit das Ergebnis nicht an
+        der Teilung hängt (Gegenprobe 44). Kein Modengewicht: dort sitzt
+        keine Membran, sondern Löcher.
 
-        Rückgabe: Gewichtsvektor über ALLE Elemente (Summe > 0).
+        Rückgabe: Gewichtsvektor über ALLE Netzpunkte (Summe > 0).
         """
-        mr, mz = elems["mid_r"], elems["mid_z"]
-        N = mr.size
-        kopf = np.arange(N) < n_head
-        w = np.zeros(N)
         z_in = zf - self.d_ext
         if self.cavity_hole_position == "end" or z_in <= zr + rf:
             # Hintere Stirnfläche: Flächenmittel über die Lochfläche.
-            stirn = kopf & (np.abs(mz - zr) < 1e-6)
-            sel = stirn & (mr <= self.a_bp)
-            if not np.any(sel):
-                sel = stirn
-            w[sel] = 2.0 * np.pi * mr[sel] * elems["L"][sel]
-            return w
-        # Mantel: linear in z zwischen den beiden Nachbarringen
-        wand = np.where(kopf & (mr > 0.9 * self.R_body)
-                        & (mz < zf - 1e-9) & (mz > zr + 1e-9))[0]
-        zs = mz[wand]
-        o = np.argsort(zs)
-        wand, zs = wand[o], zs[o]
-        j = int(np.searchsorted(zs, z_in))
-        if j == 0:
-            w[wand[0]] = 1.0
-        elif j >= zs.size:
-            w[wand[-1]] = 1.0
-        else:
-            t = (z_in - zs[j - 1]) / (zs[j] - zs[j - 1])
-            w[wand[j - 1]] = 1.0 - t
-            w[wand[j]] = t
+            return np.sum(self._bem_flaeche(netz, zr, self.a_bp,
+                                            n_head)[1], axis=0)
+        # Mantel: der Abschnitt, in dem die Tiefe liegt
+        z_in = min(z_in, zf - rf)
+        w = np.zeros(netz["r"].size)
+        xg, _ = self._bem_gauss()
+        for j, ab in enumerate(netz["abschnitte"][:n_head // xg.size]):
+            r01, z01 = self._bem_punkte(ab, np.array([0.0, 1.0]))[:2]
+            if (np.max(np.abs(r01 - self.R_body)) < 1e-9
+                    and z01[1] - 1e-12 <= z_in <= z01[0] + 1e-12):
+                y = np.array([(z_in - z01[0]) / (z01[1] - z01[0])])
+                w[j * xg.size:(j + 1) * xg.size] = \
+                    self._bem_lagrange(xg, y)[0]
+                break
         return w
 
     def _bem_bereit(self):
@@ -5731,46 +5833,48 @@ class MicrophoneCapsule:
         statischen Kern geo["_K0"] — beides über Kapseln hinweg
         (Gegenprobe 74, s. _bem_front_modes)."""
         geo = self._bem_geometry()
-        elems = geo["elems"]
+        netz = geo["netz"]
         cphi, wphi = self._bem_phi_quad()
-        rand = _bem_randspeicher(elems, geo["chief"], cphi, wphi)
+        rand = _bem_randspeicher(netz, geo["chief"], cphi, wphi)
         if "_K0" not in geo:
             if rand.k0 is None:
-                K0 = self._bem_ring_rows(0.0, elems["mid_r"], elems["mid_z"],
-                                         elems, cphi, wphi, static=True)
-                rows = np.arange(K0.shape[0])
-                row0 = np.sum(K0, axis=1) - K0[rows, rows]
-                rand.k0 = (K0, row0, float(np.max(
-                    np.abs(row0 + K0[rows, rows] + 0.5))))
+                x, z = netz["r"], netz["z"]
+                nah = self._bem_nah(netz, x, z, True)
+                summe = np.sum(self._bem_zeilen(0.0, x, z, netz, nah, cphi,
+                                                wphi, True), axis=1)
+                cr, cz = np.array(geo["chief"], dtype=float).T
+                rand.k0 = dict(
+                    summe=summe, nah=nah,
+                    nah_innen=self._bem_nah(netz, cr, cz, False),
+                    rest=float(np.max(np.abs(summe + 0.5))))
             geo["_K0"] = rand.k0
-        self._bem_solid_angle_residual = geo["_K0"][2]
+        self._bem_solid_angle_residual = geo["_K0"]["rest"]
         return geo, rand
 
     def _bem_loesen(self, geo, rand, om, theta):
         """Randlösung u (N × Nθ) EINER Frequenz rechnen und in ``rand``
         ablegen. Braucht den statischen Kern geo["_K0"]."""
         from scipy.special import j0 as _bessel_j0
-        elems, chief = geo["elems"], geo["chief"]
-        N = elems["L"].size
+        netz, k0 = geo["netz"], geo["_K0"]
         cphi, wphi = self._bem_phi_quad()
-        mr, mz = elems["mid_r"], elems["mid_z"]
-        cr = np.array([c[0] for c in chief])
-        cz = np.array([c[1] for c in chief])
+        x, z = netz["r"], netz["z"]
+        N = x.size
+        cr, cz = np.array(geo["chief"], dtype=float).T
         ct, st = np.cos(theta), np.sin(theta)
-        K0, row0, _ = geo["_K0"]
-        rows = np.arange(N)
         k = om / C_AIR
 
         def _pinc(r, z):
             return (_bessel_j0(np.outer(st * k, r))
                     * np.exp(-1j * np.outer(ct * k, z))).T   # (Npunkte, Nθ)
-        K = self._bem_ring_rows(k, mr, mz, elems, cphi, wphi)
-        # Diagonale: statische Identität Σ_j K0_ij = -1/2
-        K[rows, rows] = K[rows, rows] - K0[rows, rows] + (-0.5 - row0)
+        # ½ = 1 + Σ K0 (statische Raumwinkel-Identität): so heben sich die
+        # Quadraturfehler des singulären Anteils auf
+        A = -self._bem_zeilen(k, x, z, netz, k0["nah"], cphi, wphi)
+        A[np.arange(N), np.arange(N)] += 1.0 + k0["summe"]
         w = self._BEM_CHIEF_GEWICHT
-        A = np.vstack([0.5 * np.eye(N) - K,
-                       -w * self._bem_ring_rows(k, cr, cz, elems, cphi, wphi)])
-        b = np.vstack([_pinc(mr, mz), w * _pinc(cr, cz)])
+        A = np.vstack([A, -w * self._bem_zeilen(k, cr, cz, netz,
+                                                k0["nah_innen"], cphi,
+                                                wphi)])
+        b = np.vstack([_pinc(x, z), w * _pinc(cr, cz)])
         # LAPACK setzt auf manchen Plattformen (Apple Accelerate)
         # Gleitkomma-Flags, die numpy erst beim NÄCHSTEN ufunc meldet —
         # als "divide by zero encountered in matmul" mitten in der
@@ -5795,7 +5899,7 @@ class MicrophoneCapsule:
         Der Oberflächendruck u ist eine glatte Funktion der Frequenz: die
         Resonanzen des Außenraums sind stark gedämpft. Eine gemeinsame
         rationale Funktion in jω (_aaa_anpassen) beschreibt ihn an allen
-        Elementen des Kopfs und für θ = 0/90/180°. Sie gehört zur KONTUR
+        Netzpunkten des Kopfs und für θ = 0/90/180°. Sie gehört zur KONTUR
         und zum ganzen Band, nicht zum Raster einer Kapsel: auch die
         Stellen der Modellgrenze (homogenization_limit) und der
         Rauschverfeinerung (self_noise) kommen aus ihr, und jede weitere
@@ -5970,9 +6074,8 @@ class MicrophoneCapsule:
         if cached is not None and cached[0] == key:
             return cached[1], cached[2]
         geo, rand = self._bem_bereit()
-        w_area, front, w_rear = geo["w_area"], geo["front"], geo["w_rear"]
-        mr = geo["elems"]["mid_r"]
-        N = mr.size
+        (r_front, W_front), w_rear = geo["front"], geo["w_rear"]
+        N = geo["netz"]["r"].size
 
         # Die BEM-LÖSUNG hängt nicht von der Membranmode ab — nur die
         # Projektion danach. Deshalb wird einmal gelöst und auf alle
@@ -5992,7 +6095,7 @@ class MicrophoneCapsule:
                     if (float(om), float(theta[j])) not in store]
             if miss:
                 todo.append((i, miss))
-        wf_all = [w_area[front] * self._membrane_mode_weight(mr[front], mm + 1)
+        wf_all = [self._membrane_mode_weight(r_front, mm + 1) @ W_front
                   for mm in range(n_mod)]
         # RANDLÖSUNG ÜBER KAPSELN HINWEG (Gegenprobe 74): u(ω, θ) hängt nur
         # an der Kontur (Elemente, CHIEF-Punkte, φ-Quadratur) und k = ω/c,
@@ -6028,7 +6131,7 @@ class MicrophoneCapsule:
                 # Ein-Membran-Kapsel der Bohrungskranz des Rückeinlasses
                 # (s. _bem_rear_inlet_weights). Nur so ist G das
                 # Verhältnis der beiden Antriebe, die die Kette sieht.
-                p_f = np.array([(wf @ u[front]) / np.sum(wf)
+                p_f = np.array([(wf @ u) / np.sum(wf)
                                 for wf in wf_all])         # (n_mod, n_miss)
                 p_r = (w_rear @ u) / np.sum(w_rear)         # (n_miss,)
             for jj, j in enumerate(miss):

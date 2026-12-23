@@ -56,14 +56,14 @@
   "art": "stand"
  },
  "gp17.debenham_ohne_freistich": {
-  "wert": 6.71250656014989,
+  "wert": 6.71250656015022,
   "einheit": "",
   "text": "Debenham ohne Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
   "art": "stand"
  },
  "gp17.debenham_verhaeltnis": {
-  "wert": 5.404480045354451,
+  "wert": 5.4044800453485085,
   "einheit": "",
   "text": "Debenham mit Freistich bei 250 Hz",
   "test": "tests/test_bauformen.py::test_gp17_laufzeit_diagnose_delay_diagnostics",
@@ -84,7 +84,7 @@
   "art": "stand"
  },
  "gp18.f_h_debenham": {
-  "wert": 3094.470512666319,
+  "wert": 3094.470512659712,
   "einheit": "Hz",
   "text": "interne Resonanz Debenham (Freistich)",
   "test": "tests/test_grundlagen.py::test_gp18_angle_responses_helmholtz_frequenz",
@@ -252,21 +252,21 @@
   "art": "stand"
  },
  "gp26.flach_gegen_kalotte_5k": {
-  "wert": 3.4609520190793654,
+  "wert": 3.4510294872245337,
   "einheit": "dB",
   "text": "flache Stirnfläche gegen Kalotte bei 5 kHz",
   "test": "tests/test_beugung_bem.py::test_gp26_bem_frontfaktor_exakter_druckstau_der",
   "art": "stand"
  },
  "gp26.flach_gegen_kalotte_7k": {
-  "wert": 3.670404569154609,
+  "wert": 3.6618010166393633,
   "einheit": "dB",
   "text": "flache Stirnfläche gegen Kalotte bei 7 kHz",
   "test": "tests/test_beugung_bem.py::test_gp26_bem_frontfaktor_exakter_druckstau_der",
   "art": "stand"
  },
  "gp26.flach_gegen_kalotte_9k": {
-  "wert": 4.313275103470195,
+  "wert": 4.303473454479834,
   "einheit": "dB",
   "text": "flache Stirnfläche gegen Kalotte bei 9 kHz",
   "test": "tests/test_beugung_bem.py::test_gp26_bem_frontfaktor_exakter_druckstau_der",
@@ -397,7 +397,7 @@
   "art": "stand"
  },
  "gp41.rest_90grad_14k": {
-  "wert": 4.31276190181988,
+  "wert": 4.2482438874344455,
   "einheit": "dB",
   "text": "Off-Axis-Rest 90°/14 kHz gegen Fig. 6",
   "test": "tests/test_beugung_bem.py::test_gp41_bem_frontfaktor_der_flachen_stirnflache",
@@ -406,7 +406,7 @@
   "toleranz": 0.15
  },
  "gp41.rest_90grad_rms": {
-  "wert": 3.5046374124309128,
+  "wert": 3.471060016971057,
   "einheit": "dB",
   "text": "90° mit einer Mode gegen Fig. 6 (RMS)",
   "test": "tests/test_beugung_bem.py::test_gp41_bem_frontfaktor_der_flachen_stirnflache",
@@ -487,7 +487,7 @@
   "art": "stand"
  },
  "gp52.r3d_zu_r2d_lochkreis": {
-  "wert": 1.0036842838222386,
+  "wert": 1.003684285754255,
   "einheit": "",
   "text": "Filmwiderstand 3D/2D, B&K 4134, erzwungene Form",
   "test": "tests/test_feld3d.py::test_gp52_hochtonuberschuss_des_3d_losers_aufgeklart",
@@ -750,7 +750,7 @@
   "art": "stand"
  },
  "gp62.bk_tiefton_db": {
-  "wert": -0.1518061905436241,
+  "wert": -0.1518061906757282,
   "einheit": "dB",
   "text": "B&K-Nickelfolie, Tiefton mit/ohne Randschicht (Spannung vorgegeben)",
   "test": "tests/test_membran_elektrostatik.py::test_gp62_randschicht_der_folie",
@@ -764,28 +764,28 @@
   "art": "stand"
  },
  "gp64.max_bem_gegen_nbs": {
-  "wert": 0.7853027055364787,
+  "wert": 0.7474882177345368,
   "einheit": "dB",
   "text": "größte Abweichung BEM-Stab gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp64.max_kugel_gegen_nbs": {
-  "wert": 3.805518020285972,
+  "wert": 3.8055180202893784,
   "einheit": "dB",
   "text": "größte Abweichung Kugel gegen NBS",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp64.reziprok_gegen_j0_20k": {
-  "wert": -0.01579629047444553,
+  "wert": -0.015302122978350064,
   "einheit": "dB",
   "text": "Frontfaktor reziprokes 3D-Gewicht gegen J0, 20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
   "art": "stand"
  },
  "gp64.rms_bem_gegen_nbs": {
-  "wert": 0.5334831002642891,
+  "wert": 0.5099655916802394,
   "einheit": "dB",
   "text": "Freifeldkorrektur BEM-Stab gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",
@@ -794,7 +794,7 @@
   "toleranz": 0.05
  },
  "gp64.rms_kugel_gegen_nbs": {
-  "wert": 2.2522129616269306,
+  "wert": 2.2522129616282736,
   "einheit": "dB",
   "text": "Freifeldkorrektur Kugel gegen NBS, 4–20 kHz",
   "test": "tests/test_beugung_bem.py::test_gp64_freifeldkorrektur_b_k_4134",

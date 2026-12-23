@@ -1417,19 +1417,21 @@ TR = {
     },
     "cap_bem": {
         "en": "⏳ BEM solves a boundary-element system per frequency "
-              "point, and the cost grows with the SQUARE of the element "
-              "count. A bare capsule head is ~55 elements (~0.1 s per "
-              "point); adding a microphone body makes it ~150 (~0.5 s "
-              "per point, so ~3.5 min for 400 points). Recommendation: "
-              "frequency points ≤ 150 while trying things out. Every "
+              "point, and the cost grows with the SQUARE of the number "
+              "of mesh points. A bare capsule head needs ~50 points "
+              "(~0.02 s per frequency), with a microphone body ~150 "
+              "(~0.1 s per frequency); long slim bodies need more. With "
+              "“Interpolate diffraction (BEM)” switched on, only some "
+              "30–80 frequencies are solved. Every "
               "frequency is solved once — directivity and self-noise "
               "reuse that solution.",
         "de": "⏳ BEM rechnet je Frequenzpunkt ein Randelementsystem, "
-              "und der Aufwand wächst QUADRATISCH mit der Elementzahl. "
-              "Der nackte Kapselkopf hat ~55 Elemente (~0,1 s je "
-              "Punkt), mit Mikrofonkörper sind es ~150 (~0,5 s je "
-              "Punkt, also ~3,5 min für 400 Punkte). Empfehlung: beim "
-              "Ausprobieren Frequenzpunkte ≤ 150. Jede Frequenz wird "
+              "und der Aufwand wächst QUADRATISCH mit der Zahl der "
+              "Netzpunkte. Der nackte Kapselkopf braucht ~50 Punkte "
+              "(~0,02 s je Frequenz), mit Mikrofonkörper ~150 (~0,1 s je "
+              "Frequenz); lange schlanke Körper brauchen mehr. Mit "
+              "„Beugung (BEM) interpolieren“ werden nur etwa 30–80 "
+              "Frequenzen gerechnet. Jede Frequenz wird "
               "nur EINMAL gelöst — Richtdiagramm und Eigenrauschen "
               "greifen darauf zurück.",
     },

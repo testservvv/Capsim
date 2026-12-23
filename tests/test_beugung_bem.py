@@ -109,6 +109,28 @@ def test_gp20_spharoid_korpermodell_axialer_transfer(k67, stand):
 
 
 @pytest.mark.bem
+def _ellipse(a, b, *winkel):
+    """Kontur des Rotationsellipsoids (Halbachsen a radial, b axial) in
+    Polparameterform, an ``winkel`` in Stücke geteilt, als BEM-Netz."""
+    stuecke = []
+    for p0, p1 in zip((0.0,) + winkel, winkel + (np.pi,)):
+        def fn(t, p0=p0, dp=p1 - p0):
+            c, s = np.cos(p0 + dp * t), np.sin(p0 + dp * t)
+            return a * s, b * c, a * dp * c, -b * dp * s
+        q = np.linspace(p0, p1, 400)
+        stuecke.append(("kurve", fn, float(np.sum(np.hypot(
+            a * np.diff(np.sin(q)), b * np.diff(np.cos(q)))))))
+    return MicrophoneCapsule._bem_netz(
+        stuecke, MicrophoneCapsule._BEM_H_REL * b)
+
+
+def _punkt(netz, i):
+    """Gewichtsvektor, der den Druck am Netzpunkt i liest."""
+    w = np.zeros(netz["r"].size)
+    w[i] = 1.0
+    return w
+
+
 def test_gp21_axisymmetrisches_bem_kopf_korper(k67, k67_bem):
     """Gegenprobe 21: axisymmetrisches BEM (Kopf + Körper)."""
     # a) Kugelkontur reproduziert die Morse-Reihe (Pol-zu-Pol) < 2e-3.
@@ -122,21 +144,20 @@ def test_gp21_axisymmetrisches_bem_kopf_korper(k67, k67_bem):
     if _HAS_SCIPY:
         th21 = np.deg2rad(np.array([0.0, 60.0, 120.0, 180.0]))
 
-        def _inject(pts, i_rear=-1):
-            el = MicrophoneCapsule._bem_elems(pts)
-            n_el = el["L"].size
-            fr_m = np.zeros(n_el, bool)
-            fr_m[0] = True
-            re_w = np.zeros(n_el)
-            re_w[i_rear] = 1.0
+        def _inject(netz):
+            # genau an den Polen gelesen, wie die Referenzen
+            xg = MicrophoneCapsule._bem_gauss()[0]
+            pole = np.zeros((2, netz["r"].size))
+            pole[0, :xg.size] = MicrophoneCapsule._bem_lagrange(
+                xg, np.array([0.0]))
+            pole[1, -xg.size:] = MicrophoneCapsule._bem_lagrange(
+                xg, np.array([1.0]))
             k67_bem._bem_geo = dict(
-                elems=el, chief=[(0.0, 0.0)],
-                w_area=2.0 * np.pi * el["mid_r"] * el["L"],
-                front=fr_m, w_rear=re_w)
+                netz=netz, chief=[(0.0, 0.0)],
+                front=(np.zeros(1), pole[:1]), w_rear=pole[1])
 
-        psi21 = np.linspace(0.0, np.pi, 121)
         R21 = 9e-3
-        _inject(np.stack([R21 * np.sin(psi21), R21 * np.cos(psi21)], 1))
+        _inject(_ellipse(R21, R21))
         worst_k = 0.0
         for f21 in (100.0, 1000.0, 5000.0):
             om21 = np.array([2.0 * np.pi * f21])
@@ -149,8 +170,7 @@ def test_gp21_axisymmetrisches_bem_kopf_korper(k67, k67_bem):
                                                 / np.abs(G_ref))))
         assert worst_k < 2e-3, \
             f"BEM-Kugelkontur muss die Morse-Reihe treffen ({worst_k:.1e})"
-        _inject(np.stack([17e-3 * np.sin(psi21),
-                          6.1e-3 * np.cos(psi21)], 1))
+        _inject(_ellipse(17e-3, 6.1e-3))
         worst_o = 0.0
         for f21 in (1000.0, 5000.0):
             om21 = np.array([2.0 * np.pi * f21])
@@ -264,21 +284,19 @@ def test_gp26_bem_frontfaktor_exakter_druckstau_der(stand):
             squeeze_model="2d", axial_body_model="bem",
             bem_body_diameter=0.0)
         k67f26 = MicrophoneCapsule(**par26)
-        # a) Kugelkontur: Kalottenrand fällt exakt auf eine Gitterlinie
+        # a) Kugelkontur: Kalottenrand fällt exakt auf eine Abschnittsgrenze
         R26 = k67f26.R_body
         psi_c = float(np.arcsin(k67f26.a_mem / R26))
-        psi26 = np.concatenate([np.linspace(0.0, psi_c, 41),
-                                np.linspace(psi_c, np.pi, 121)[1:]])
-        el26 = MicrophoneCapsule._bem_elems(
-            np.stack([R26 * np.sin(psi26), R26 * np.cos(psi26)], 1))
-        ps_m = np.arctan2(el26["mid_r"], el26["mid_z"])
-        k67f26._bem_geo = dict(
-            elems=el26, chief=[(0.0, 0.0)],
-            w_area=2.0 * np.pi * el26["mid_r"] * el26["L"],
-            front=ps_m < psi_c,
-            w_rear=((2.0 * np.pi * el26["mid_r"] * el26["L"])
-                    * (ps_m > np.pi - psi_c)
-                    * k67f26._membrane_mode_weight(el26["mid_r"])))
+        n26 = _ellipse(R26, R26, psi_c, np.pi - psi_c)
+
+        def _setze26(netz, vorn, hinten):
+            dS = 2.0 * np.pi * netz["r"] * netz["ds"]
+            k67f26._bem_geo = dict(
+                netz=netz, chief=[(0.0, 0.0)],
+                front=(netz["r"][vorn], np.diag(dS)[vorn]),
+                w_rear=dS * hinten * k67f26._membrane_mode_weight(netz["r"]))
+        ps_m = np.arctan2(n26["r"], n26["z"])
+        _setze26(n26, ps_m < psi_c, ps_m > np.pi - psi_c)
         th26 = np.deg2rad(np.array([0.0, 60.0, 120.0]))
         worst_f26 = 0.0
         for f26 in (1000.0, 7000.0):
@@ -293,22 +311,14 @@ def test_gp26_bem_frontfaktor_exakter_druckstau_der(stand):
         a26, b26 = 17e-3, 6.1e-3
         foc26 = np.sqrt(a26**2 - b26**2)
         xi26 = b26 / foc26
-        psi_s = np.linspace(0.0, np.pi, 181)
-        el_s = MicrophoneCapsule._bem_elems(
-            np.stack([a26 * np.sin(psi_s), b26 * np.cos(psi_s)], 1))
-        mrs, mzs = el_s["mid_r"], el_s["mid_z"]
+        n_s = _ellipse(a26, b26)
+        mrs, mzs = n_s["r"], n_s["z"]
         fr_s = (mzs > 0) & (mrs <= 13e-3)
-        k67f26._bem_geo = dict(
-            elems=el_s, chief=[(0.0, 0.0)],
-            w_area=2.0 * np.pi * mrs * el_s["L"],
-            front=fr_s,
-            w_rear=((2.0 * np.pi * mrs * el_s["L"])
-                    * ((mzs < 0) & (mrs <= 13e-3))
-                    * k67f26._membrane_mode_weight(mrs)))
+        _setze26(n_s, fr_s, (mzs < 0) & (mrs <= 13e-3))
         # Referenzmittel MIT DEMSELBEN Operator wie das BEM-Frontmittel:
         # Fläche × Membran-Modengewicht (s. _cap_mode_quad). Sonst
         # verglichen man zwei verschiedene Mittelungen miteinander.
-        w_s = ((2.0 * np.pi * mrs * el_s["L"])
+        w_s = ((2.0 * np.pi * mrs * n_s["ds"])
                * k67f26._membrane_mode_weight(mrs))[fr_s]
         A_s = (mrs**2 + mzs**2) / foc26**2 - 1.0
         xi_s = np.sqrt(0.5 * (A_s + np.sqrt(A_s**2
@@ -679,10 +689,12 @@ def test_gp41_bem_frontfaktor_der_flachen_stirnflache(stand):
         assert c41b._bem_solid_angle_residual < 5e-3, \
             "BEM-Gitterqualität (Raumwinkel-Residuum)"
 
-        # b2) GITTERKONVERGENZ: dasselbe mit dreifach feinerem Meridian.
+        # b2) GITTERKONVERGENZ: dasselbe mit viel feinerem Meridian.
         #     Ein Randelementergebnis ohne diesen Nachweis ist wertlos.
         class _Fein41(MicrophoneCapsule):
-            _BEM_H_MAX = MicrophoneCapsule._BEM_H_MAX / 3.0
+            _BEM_H_MAX = MicrophoneCapsule._BEM_H_MAX / 4.0
+            _BEM_H_REL = MicrophoneCapsule._BEM_H_REL / 4.0
+            _BEM_P = 6
 
         c41f = _Fein41(**dict(g41, axial_body_model="bem",
                               body_length=11.5e-3, bem_body_diameter=0.0))
@@ -691,12 +703,12 @@ def test_gp41_bem_frontfaktor_der_flachen_stirnflache(stand):
         d41c = np.max(np.abs(
             20 * np.log10(np.abs(c41f._source_pressures(om41c, th41)[0]))
             - 20 * np.log10(np.abs(c41b._source_pressures(om41c, th41)[0]))))
-        n_grob = c41b._bem_geometry()["elems"]["L"].size
-        n_fein = c41f._bem_geometry()["elems"]["L"].size
+        n_grob = c41b._bem_geometry()["netz"]["r"].size
+        n_fein = c41f._bem_geometry()["netz"]["r"].size
         assert n_fein > 2.5 * n_grob, "feineres Gitter muss feiner sein"
         assert d41c < 0.2, \
             (f"BEM-Frontfaktor muss gitterkonvergent sein ({n_grob} -> "
-             f"{n_fein} Elemente ändern {d41c:.3f} dB)")
+             f"{n_fein} Punkte ändern {d41c:.3f} dB)")
         # c) Frequenzgang auf Achse gegen Fig. 5 (VC, digitalisiert)
         r41b, _ = _grin_rms(c41b, 0.0)
         r41s, _ = _grin_rms(c41s, 0.0)
@@ -974,21 +986,15 @@ def test_gp44_ruckpatch_des_gradientenempfangers(k67_bem):
                 cap.R_body, cap._ring_cos = R0, rc0
 
         R44 = 9e-3
-        psi44 = np.linspace(0.0, np.pi, 121)
-        el44 = MicrophoneCapsule._bem_elems(
-            np.stack([R44 * np.sin(psi44), R44 * np.cos(psi44)], 1))
-        psm44 = np.arctan2(el44["mid_r"], el44["mid_z"])
+        n44 = _ellipse(R44, R44)
+        psm44 = np.arctan2(n44["r"], n44["z"])
         th44 = np.deg2rad(np.array([0.0, 60.0, 120.0, 180.0]))
-        fr44 = np.zeros(el44["L"].size, bool)
-        fr44[0] = True
         worst44 = 0.0
-        for i44 in (20, 40, 60, 90, 119):
-            w44 = np.zeros(el44["L"].size)
-            w44[i44] = 1.0
+        for i44 in np.linspace(5, n44["r"].size - 1, 5).astype(int):
             k67_bem._bem_geo = dict(
-                elems=el44, chief=[(0.0, 0.0)],
-                w_area=2.0 * np.pi * el44["mid_r"] * el44["L"],
-                front=fr44, w_rear=w44)
+                netz=n44, chief=[(0.0, 0.0)],
+                front=(n44["r"][:1], _punkt(n44, 0)[None]),
+                w_rear=_punkt(n44, i44))
             k67_bem._bem_cache = None
             for f44 in (100.0, 1000.0, 5000.0):
                 om44 = np.array([2.0 * np.pi * f44])
@@ -1036,9 +1042,11 @@ def test_gp44_ruckpatch_des_gradientenempfangers(k67_bem):
         assert "ACHTUNG" not in warn44[0], \
             f"stimmige Geometrie darf keine Zusatzwarnung geben ({warn44[0]})"
 
-        # b) Elementteilung: dreifach feiner darf G kaum ändern
+        # b) Netz: viel feiner darf G kaum ändern
         class _Fein44(MicrophoneCapsule):
-            _BEM_H_MAX = MicrophoneCapsule._BEM_H_MAX / 3.0
+            _BEM_H_MAX = MicrophoneCapsule._BEM_H_MAX / 4.0
+            _BEM_H_REL = MicrophoneCapsule._BEM_H_REL / 4.0
+            _BEM_P = 6
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -1048,20 +1056,20 @@ def test_gp44_ruckpatch_des_gradientenempfangers(k67_bem):
         G44g = c44._bem_front_modes(om44b, th44)[1]
         G44f = f44c._bem_front_modes(om44b, th44)[1]
         d44g = float(np.max(np.abs(G44g - G44f) / np.abs(G44f)))
-        n44g = c44._bem_geometry()["elems"]["L"].size
-        n44f = f44c._bem_geometry()["elems"]["L"].size
+        n44g = c44._bem_geometry()["netz"]["r"].size
+        n44f = f44c._bem_geometry()["netz"]["r"].size
         assert n44f > 2.0 * n44g, "feineres Gitter muss feiner sein"
         assert d44g < 0.02, \
-            (f"der Ring darf nicht an der Elementteilung hängen "
-             f"({n44g} -> {n44f} Elemente ändern G um {d44g:.1e})")
+            (f"der Ring darf nicht an der Teilung hängen "
+             f"({n44g} -> {n44f} Punkte ändern G um {d44g:.1e})")
 
         # c) Geometrie des Patches
         def _patch44(cc):
             gg = cc._bem_geometry()
-            ww, ee = gg["w_rear"], gg["elems"]
+            ww, ee = gg["w_rear"], gg["netz"]
             nz = ww != 0
-            return (float(ww[nz] @ ee["mid_z"][nz] / np.sum(ww[nz])),
-                    ee["mid_r"][nz], ee["mid_z"][nz],
+            return (float(ww[nz] @ ee["z"][nz] / np.sum(ww[nz])),
+                    ee["r"][nz], ee["z"][nz],
                     0.5 * cc._bem_head_len)
         z44, r44m, _, zf44 = _patch44(c44)
         assert abs(z44 - (zf44 - c44.d_rear_ax)) < 1e-9, \
@@ -1074,7 +1082,10 @@ def test_gp44_ruckpatch_des_gradientenempfangers(k67_bem):
         z44e, r44e, mz44e, zf44e = _patch44(c44e)
         assert np.all(np.abs(mz44e + zf44e) < 1e-9), \
             "bei 'end' muss der Ring in der hinteren Stirnfläche liegen"
-        assert r44e.max() <= c44e.a_bp + 1e-9, \
+        # Die Gewichte sind Flächengewichte: ihre Summe ist genau die
+        # Lochfläche bis zum Hohlraumradius, der seinen Abschnitt anschneidet
+        flaeche44 = float(np.sum(c44e._bem_geometry()["w_rear"]))
+        assert abs(flaeche44 / (np.pi * c44e.a_bp**2) - 1.0) < 1e-9, \
             "die Endlöcher münden innerhalb des Hohlraumradius"
         c44k, warn44k = _bau44(cavity_hole_position="circumference",
                                **dict(b44, body_length=8e-3))
@@ -1165,7 +1176,7 @@ def test_gp44_ruckpatch_des_gradientenempfangers(k67_bem):
             gb44 = cb44._bem_geometry()
             nz44 = gb44["w_rear"] != 0
             z_p44 = float(gb44["w_rear"][nz44]
-                          @ gb44["elems"]["mid_z"][nz44]
+                          @ gb44["netz"]["z"][nz44]
                           / np.sum(gb44["w_rear"][nz44]))
             assert abs(z_p44 - (0.5 * cb44._bem_head_len - cb44.d_ext)) < 1e-9, \
                 f"{a44}: der BEM-Ring muss d_ext hinter der Stirnfläche sitzen"
