@@ -102,7 +102,7 @@
     "half_rot_auto": true,
     "half_rot_deg": 3.0,
     "grid_3d_fine": false,
-    "interpol_3d": false,
+    "interpol_3d": true,
     "interpol_bem": true,
     "n_points": 200,
     "normalize_1khz": true,
