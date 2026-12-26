@@ -14,6 +14,7 @@ pytest.importorskip("scipy")
 pytestmark = [pytest.mark.bem, pytest.mark.feld3d]
 
 ZWEI = dict(DICHT, architecture="dual", n_through_holes=36)
+ZWEI_OFFEN = dict(OFFEN, architecture="dual", n_through_holes=36)
 # Grinnips Kapsel (JAES 54, 157; wie Gegenprobe 41)
 GRINNIP = dict(
     membrane_material={"rho": 1630.0, "E": 4.9e9, "nu": 0.37},
@@ -181,6 +182,50 @@ def test_gp88f_interpolation_und_speicher():
     X_m = frisch._solve_3d(om[probe[:1]], want_forms=True)[2][0]
     assert frisch._lu_3d_count == len(probe) + 1
     assert np.allclose(X_m, soll, rtol=1e-12)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("kw", [ZWEI, ZWEI_OFFEN], ids=["dicht", "offen"])
+def test_gp88h_interpolation_ohne_druckformen(kw):
+    """h) Zwei Backplates: vor der Frontplatte zählt nur das Flächenmittel,
+    die Liste der Druckformen ist LEER, nicht unbekannt. Die interpolierten
+    Einträge tragen sie leer weiter, und nach der Interpolation löst weder
+    der Winkelgang noch das Rauschen auf dem Plan eine Frequenz (vorher:
+    jede interpolierte noch einmal). None bleibt der Eintrag ohne diese
+    Größe und wird weiter neu gerechnet."""
+    f = np.geomspace(100.0, 20000.0, 100)
+    om = 2.0 * np.pi * f
+    k = _bau(kw, squeeze_model="3d")
+    b = k.interpolation_3d(f)
+    assert b["erreicht"] and b["interpoliert"] >= 40, b
+    assert k._lu_3d_count == b["gerechnet"]
+    ip = k._interpolation_3d_speicher()
+    assert len(ip) == b["interpoliert"]
+    assert all(e["formen"] == () for e in ip.values())
+    # auf dem ganzen Plan keine weitere Zerlegung
+    r, s = k.angle_responses(f), k.noise_spectrum(f)
+    D = k._solve_3d(om, want_loss=True)
+    assert k._lu_3d_count == b["gerechnet"], "Plan löst interpolierte neu"
+    # interpolierte Werte gegen einzeln gerechnete
+    probe = np.array([i for i in range(f.size) if float(om[i]) in ip])[::9]
+    frisch = _bau(kw, squeeze_model="3d")
+    r0, s0 = frisch.angle_responses(f[probe]), frisch.noise_spectrum(f[probe])
+    D0 = frisch._solve_3d(om[probe], want_loss=True)
+    assert frisch._lu_3d_count == probe.size
+    # 180° bezogen auf 0°: die Niere löscht hinten aus
+    abw = max(np.max(np.abs(r["H"][w][probe] - r0["H"][w])
+                     / np.abs(r0["H"][0.0])) for w in r0["H"])
+    abw_v = np.max(np.abs(D[probe] - D0) / np.sum(D0, axis=1)[:, None])
+    abw_s = np.max(np.abs(s["asd_pa_shz"][probe] / s0["asd_pa_shz"] - 1.0))
+    assert abw < k._INTERPOL_TOL, abw
+    assert max(abw_v, abw_s) < k._INTERPOL_TOL_VERLUST, (abw_v, abw_s)
+    # ein Eintrag ganz ohne die Größe wird weiterhin neu gerechnet
+    del ip[float(om[probe[0]])]["formen"]
+    X_m = k._solve_3d(om[probe[:1]], want_forms=True)[2]
+    assert k._lu_3d_count == b["gerechnet"] + 1 and X_m.shape == (1, 0)
+    print(f"Zwei Backplates interpoliert: {b['gerechnet']} von {f.size} "
+          f"gerechnet, danach keine; Übertragung auf {abw:.1e}, Verluste "
+          f"auf {abw_v:.1e}  OK")
 
 
 # Neumann U 87 Ai, Niere bei 16 kHz: Polardiagramm der Bedienungsanleitung

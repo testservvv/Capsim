@@ -185,11 +185,13 @@ def test_gp63b_beispiele_in_der_app(app):
     # Klemmung, jeder Wert unverändert im Session-State, und die
     # gezeichnete Amplitudenkurve ist der Druckfrequenzgang des Modells
     # aus denselben Parametern (bis auf die 1-kHz-Normierung).
+    # Die 3D-Interpolation (Gegenprobe 82) ist dabei aus: verlangt ist hier
+    # Gleichheit, nicht ihre Fehlergrenze; die prüfen Gegenprobe 82 und 88.
     A = app
     for pfad in _BEISPIELE:
         name = os.path.basename(pfad)
         _, p = _projekt(A, pfad)
-        p["n_points"] = _NPTS
+        p.update(n_points=_NPTS, interpol_3d=False)
         at = _app_lauf(A, p)
         assert not at.exception, \
             f"{name}: {[e.value for e in at.exception]}"

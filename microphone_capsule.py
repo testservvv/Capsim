@@ -1327,17 +1327,24 @@ def _verluste_3d(eintrag):
 
 def _formen_3d(eintrag):
     """Antworten auf die Druckformen φ_1, φ_2, … je Membran eines Speicher-
-    eintrags (Gegenprobe 88) oder None (Eintrag ohne sie)."""
+    eintrags (Gegenprobe 88) oder None (Eintrag ohne sie). LEER ist nicht
+    None: vor einer Frontplatte (zwei Backplates) zählt nur das Flächen-
+    mittel, es gibt keine Druckformen, und der Eintrag ist vollständig."""
     v = eintrag.get("formen")
     return None if v is None else np.array(v, dtype=complex)
 
 
 def _auslenkung_3d(eintrag):
-    """Membranauslenkung je Pascal Freifeldschall bei 0° eines Speicher-
-    eintrags (Gegenprobe 89): Flächenmittel (komplex) je Membran, dann der
-    größte Betrag je Membran; None (Eintrag ohne sie)."""
-    v = eintrag.get("auslenkung")
-    return None if v is None else np.array(v, dtype=complex)
+    """Membranauslenkung eines Speichereintrags (Gegenprobe 89) oder None
+    (Eintrag ohne sie): (Flächenmittel je Membran und Lösungsspalte je
+    Pascal, Form (Membranen, Spalten), Reihenfolge von _schall_vorn_3d;
+    größter Betrag je Membran bei Freifeldschall von vorn, NaN an einer
+    interpolierten Frequenz)."""
+    v, g = eintrag.get("mittel"), eintrag.get("groesster")
+    if v is None or g is None:
+        return None
+    g = np.real(np.array(g, dtype=complex))
+    return np.array(v, dtype=complex).reshape(g.size, -1), g
 
 
 def _doppelte_3d(X):
@@ -5917,10 +5924,11 @@ class MicrophoneCapsule:
         self._bem_solid_angle_residual = geo["_K0"]["rest"]
         return geo, rand
 
-    def _bem_loesen(self, geo, rand, om, theta, last=False):
+    def _bem_loesen(self, geo, rand, om, theta, last=False, name=None):
         """Randlösung u (N × Nθ) EINER Frequenz rechnen und in ``rand``
-        ablegen. Braucht den statischen Kern geo["_K0"]. ``last``: auch das
-        von den Membranen abgestrahlte Feld (weitere rechte Seiten
+        ablegen, unter (ω, θ) oder, bei nur einem Winkel, unter (ω,
+        ``name``). Braucht den statischen Kern geo["_K0"]. ``last``: auch
+        das von den Membranen abgestrahlte Feld (weitere rechte Seiten
         derselben Matrix, s. _strahlungsmatrix), unter (ω, "last")."""
         from scipy.special import j0 as _bessel_j0
         netz, k0 = geo["netz"], geo["_K0"]
@@ -5959,7 +5967,8 @@ class MicrophoneCapsule:
                     "bem_unloesbar", f=om / (2 * np.pi), n=N,
                     kond=np.linalg.cond(A))
         for j, th in enumerate(theta):
-            rand.setze((float(om), float(th)), u[:N, j].copy())
+            rand.setze((float(om), float(th) if name is None else name),
+                       u[:N, j].copy())
         if last:
             rand.setze((float(om), "last"), np.concatenate(
                 [(u[:geo["n_head"], len(theta):] - V_glatt).ravel(),
@@ -6158,10 +6167,11 @@ class MicrophoneCapsule:
             for i, o in enumerate(omega):
                 if (float(o), "last") not in rand:
                     # der Einfall bei 0° ist eine weitere rechte Seite: die
-                    # 3D-Lösung braucht ihn für die Auslenkung
+                    # 3D-Lösung braucht ihn für die Auslenkung (s.
+                    # _schall_vorn_3d)
                     self._bem_loesen(geo, rand, float(o),
                                      np.zeros(1 if einzeln else 0),
-                                     last=True)
+                                     last=True, name="vorn")
                     self._bem_solves = getattr(self, "_bem_solves", 0) + 1
                 L[i] = rand[(float(o), "last")]
         w, je = self._bem_formgewichte(geo)
@@ -8368,15 +8378,15 @@ class MicrophoneCapsule:
                 wahr_f = np.array([_formen_3d(loes[float(om[i])])
                                    for i in wahl])
                 fehler_f = float(np.max(np.abs(R_f[wahl] - wahr_f)
-                                        / np.abs(wahr[:, :1])))
+                                        / np.abs(wahr[:, :1]),
+                                        initial=0.0))   # auch ohne Formen
                 gemessen_f.append(fehler_f if np.isfinite(fehler_f)
                                   else np.inf)
             if R_a is not None:
-                wahr_a = np.array([_auslenkung_3d(loes[float(om[i])])
-                                   for i in wahl])[:, :R_a.shape[1]]
+                wahr_a = np.array([np.ravel(_auslenkung_3d(
+                    loes[float(om[i])])[0]) for i in wahl])
                 fehler_a = float(np.max(
-                    np.abs(R_a[wahl] - wahr_a)
-                    / np.max(np.abs(wahr_a), axis=1)[:, None]))
+                    np.abs(R_a[wahl] - wahr_a) / np.abs(wahr_a[:, :1])))
                 gemessen_a.append(fehler_a if np.isfinite(fehler_a)
                                   else np.inf)
             if fortschritt is not None:
@@ -8394,9 +8404,10 @@ class MicrophoneCapsule:
                     complex(v) for v in R_v[i]),
                 formen=None if R_f is None else tuple(
                     complex(v) for v in R_f[i]),
-                auslenkung=None if R_a is None else tuple(
-                    complex(v) for v in (*R_a[i],
-                                         *[np.nan] * R_a.shape[1])))
+                mittel=None if R_a is None else tuple(
+                    complex(v) for v in R_a[i]),
+                groesster=(complex(np.nan),)
+                * len(muster.get("groesster") or ()))
             for i in range(n) if float(om[i]) not in loes})
         return _bericht(max(e for e, _, _ in letzte),
                         sum(k for _, _, k in letzte), True)
@@ -8436,11 +8447,16 @@ class MicrophoneCapsule:
         ganzen Plan, wie _verluste_anpassen; (None, None) ohne sie. Bezug
         des Fehlers ist die Antwort X_f auf gleichförmigen Druck (erste
         Spalte von ``X`` und ihrer Anpassung ``R_x``): die hohen Formen
-        tragen wenig bei und gehen durch null."""
+        tragen wenig bei und gehen durch null. Gibt es keine Druckformen
+        (zwei Backplates), ist auch das Ergebnis leer, Form (n, 0), und
+        ohne Fehler; mit None löste _solve_3d jede Frequenz neu."""
         V = [_formen_3d(loes[float(om[i])]) for i in idx]
-        if any(v is None or v.size == 0 for v in V):
+        if any(v is None for v in V):
             return None, None
-        R, K = _aaa_mit_leitspalten(z, idx, X, np.array(V))
+        V = np.array(V)
+        if V.shape[1] == 0:
+            return np.zeros((z.size, 0), dtype=complex), np.zeros(z.size)
+        R, K = _aaa_mit_leitspalten(z, idx, X, V)
         with np.errstate(divide="ignore", invalid="ignore"):
             e = np.max(np.abs(R - K), axis=1) / np.abs(R_x[:, 0])
         e = np.where(np.isfinite(e), e, np.inf)
@@ -8448,9 +8464,14 @@ class MicrophoneCapsule:
         return R, e
 
     def _auslenkung_anpassen(self, z, idx, loes, om, X):
-        """Flächenmittel der Membranauslenkung (Gegenprobe 89) auf dem
-        ganzen Plan, wie _verluste_anpassen; (None, None) ohne sie. Bezug
-        des Fehlers ist das größere der beiden Mittel.
+        """Flächenmittel der Membranauslenkung je Lösungsspalte
+        (Gegenprobe 89) auf dem ganzen Plan, wie _verluste_anpassen; (None,
+        None) ohne sie. Bezug des Fehlers ist das Mittel der Frontmembran
+        bei gleichförmigem Druck vorn (erste Spalte).
+
+        Angepasst werden die Spalten, nicht ihre Summe für den Schall von
+        vorn: die enthielte Beugung und Laufzeit um den Körper und brauchte
+        bis zur doppelten Zahl an Frequenzen.
 
         Der GRÖSSTE Wert auf der Membran wird nicht interpoliert: über etwa
         10 kHz hat er schmale örtliche Eigenschwingungen, die Ausgang und
@@ -8461,13 +8482,16 @@ class MicrophoneCapsule:
         W = [_auslenkung_3d(loes[float(om[i])]) for i in idx]
         if any(v is None for v in W):
             return None, None
-        W = np.array(W)
-        R, K = _aaa_mit_leitspalten(z, idx, X, W[:, :W.shape[1] // 2])
+        W = np.array([v[0].ravel() for v in W])
+        sp = np.flatnonzero(np.any(W != 0.0, axis=0))
+        aus = np.zeros((z.size, W.shape[1]), dtype=complex)
+        R, K = _aaa_mit_leitspalten(z, idx, X, W[:, sp])
+        aus[:, sp] = R
         with np.errstate(divide="ignore", invalid="ignore"):
-            e = np.max(np.abs(R - K), axis=1) / np.max(np.abs(R), axis=1)
+            e = np.max(np.abs(R - K), axis=1) / np.abs(R[:, 0])
         e = np.where(np.isfinite(e), e, np.inf)
         e[idx] = 0.0
-        return R, e
+        return aus, e
 
     def _triplets_3d_vorab(self):
         """(Unbekannte, Triplets) des 3D-Systems je Frequenz, gezählt aus
@@ -8615,7 +8639,7 @@ class MicrophoneCapsule:
         return p
 
     def _strahlung_koppeln_3d(self, last, x, om, phi_m, A_w, off_w, n_poly,
-                              enden, fluss_vorn=None, misch=None):
+                              enden, fluss_vorn=None):
         """Strahlungslast des BEM-Körpers in die 3D-Lösung (Gegenprobe 87).
 
         ``last``: Strahlungsmatrix Z (_strahlungsmatrix). Der Druck auf der
@@ -8631,13 +8655,12 @@ class MicrophoneCapsule:
         ``enden``: je Seite (vorn, hinten) (Knoten, A, B) der Kette vom
         Knoten zum Außenfeld, p_K = A·p + B·q; hinten None ohne offenes
         Ende. ``fluss_vorn(y)``: Fluss aus der Frontplatte (zwei
-        Backplates) statt der Membran. ``misch``: Gewichte aller Spalten
-        von ``x``; deren Summe wird mitgekoppelt (Gegenprobe 89).
+        Backplates) statt der Membran.
 
         Rückgabe: (x mit Last für die Spalten 0…2, was die Verlustbilanz
         des Systems an der Ausgangskraft nicht enthält (vorn, 0, hinten),
-        Flüsse q je Anschluss für die Spalten 0…2, x·misch mit Last oder
-        None)."""
+        Flüsse q je Anschluss für die Spalten 0…2, alle Spalten mit Last
+        auf den Membranzellen (Gegenprobe 89))."""
         zwei = self.architecture == "dual_diaphragm"
         M, NM = phi_m.shape[0], phi_m.shape[1]
         # Anschlüsse (Zeile in Z, Spalte in x): Druckverlauf mit Amplitude 1
@@ -8669,10 +8692,8 @@ class MicrophoneCapsule:
         K = np.eye(zeile.size) - Z @ q[:, spalte]
         a = np.linalg.solve(K, Z @ q[:, :3])
         y = x[:, :3] + x[:, spalte] @ a
-        y_m = None
-        if misch is not None:
-            y_m = x @ misch + x[:, spalte] @ np.linalg.solve(
-                K, Z @ (q @ misch))
+        w = x[off_w:off_w + (2 if zwei else 1) * NM]
+        w = w + w[:, spalte] @ np.linalg.solve(K, Z @ q)
         q = q[:, :3] + q[:, spalte] @ a
         P = np.real(np.conj(q[:, 2]) * (Z.real @ q[:, 2]))
         vorn = zeile < M
@@ -8685,30 +8706,50 @@ class MicrophoneCapsule:
                 p, p_k = a[zeile == z, 2][0], y[k, 2]
                 P[2 * i] += (abs(p) ** 2 * (A / B).real
                              - 2.0 * (np.conj(p_k) * p).real * (1.0 / B).real)
-        return y, P, q, y_m
+        return y, P, q, w
 
-    def _schall_vorn_3d(self, om, n_poly):
+    def _schall_vorn_3d(self, omega, n_poly, einzeln=False):
         """Gewichte der 3D-Lösungsspalten für Freifeldschall von 1 Pa bei
-        0°, also Quellen vorn/hinten, Ausgangskraft (0) und die Druck-
-        formen φ_1, φ_2, … je Membran — dieselben Drücke wie in
-        :meth:`_antwort_3d`, hier als Verteilung statt als Ersatzdruck,
-        weil die Auslenkung das ganze Feld braucht (Gegenprobe 89)."""
-        om, th = np.array([om]), np.zeros(1)
+        0°, Form (Nω, Spalten): Außendruck vorn und hinten, dann die
+        ``n_poly`` Druckformen φ_1, φ_2, … je Membran — dieselben Drücke
+        wie in :meth:`_antwort_3d`, hier als Verteilung statt als
+        Ersatzdruck, weil die Auslenkung das ganze Feld braucht
+        (Gegenprobe 89).
+
+        ``einzeln``: aus einer eigenen Randlösung je Frequenz statt aus der
+        Interpolation der Beugung (Gegenprobe 84). So hängt eine 3D-Lösung
+        nicht davon ab, was vorher gerechnet wurde. Sie liegt im
+        Randspeicher unter (ω, "vorn"), nicht unter (ω, 0°): dort fände sie
+        der Frequenzgang und wiche an diesen Frequenzen von dem aus der
+        Interpolation ab."""
+        omega, th = np.atleast_1d(np.asarray(omega, dtype=float)), np.zeros(1)
         zwei = self.architecture == "dual_diaphragm"
-        aus = np.zeros(3 + n_poly * (2 if zwei else 1), dtype=complex)
+        aus = np.zeros((omega.size, 2 + n_poly * (2 if zwei else 1)),
+                       dtype=complex)
         if not (self._SCHALLVERTEILUNG_3D and self._front_rad_on()
                 and self._strahlung_bem()):
-            aus[:2] = [p[0, 0] for p in self._source_pressures(om, th)]
+            aus[:, :2] = np.array([p[:, 0] for p in
+                                   self._source_pressures(omega, th)]).T
             return aus
-        A = self._bem_druckformen(om, th)[:, 0, 0]
+        if einzeln:
+            geo, rand = self._bem_bereit()
+            w = self._bem_formgewichte(geo)[0]
+            A = np.empty((w.shape[0], omega.size), dtype=complex)
+            for i, o in enumerate(map(float, omega)):
+                if (o, "vorn") not in rand and (o, 0.0) not in rand:
+                    self._bem_loesen(geo, rand, o, th, name="vorn")
+                    self._bem_solves = getattr(self, "_bem_solves", 0) + 1
+                u = rand[(o, "vorn" if (o, "vorn") in rand else 0.0)]
+                A[:, i] = np.conj(w @ u[:w.shape[1]])
+        else:
+            A = self._bem_druckformen(omega, th)[:, :, 0]
         M = self._STRAHLUNG_POLYNOME
-        aus[0] = A[0]
-        aus[1] = (A[M] if zwei else
-                  self._source_pressures_fundamental(om, th)[1][0, 0])
-        if n_poly:
-            aus[3:3 + n_poly] = A[1:M]
-            if zwei:
-                aus[3 + n_poly:] = A[M + 1:]
+        aus[:, 0] = A[0]
+        if A.shape[0] > M:              # Rückmembran oder offener Einlass
+            aus[:, 1] = A[M]
+        aus[:, 2:2 + n_poly] = A[1:1 + n_poly].T
+        if zwei:
+            aus[:, 2 + n_poly:] = A[M + 1:M + 1 + n_poly].T
         return aus
 
     def _verlustbilanz_3d(self, S, x, om):
@@ -8852,8 +8893,8 @@ class MicrophoneCapsule:
         (s. _verlustbilanz_3d); mit ``want_forms`` (X_f, X_r, X_m): dazu die
         Antworten (nf, n) auf die Druckformen φ_1, φ_2, … der Front- und
         dann der Rückmembran (s. _antwort_3d); mit ``want_disp`` nur die
-        Auslenkung (nf, 2·Membranen) bei Freifeldschall von vorn
-        (s. _auslenkung_3d, membrane_displacement). Je Frequenz wird das
+        Auslenkung: Flächenmittel (nf, Membranen, Spalten) und größter
+        Betrag (nf, Membranen), s. _auslenkung_3d, membrane_displacement. Je Frequenz wird das
         dünn besetzte Gesamtsystem (einteilig: 2 Filme + 2 Membranfelder, ~24k
         Unbekannte; K67-Modus mit Zwischenspalt: 3 Filme, ~30k; fein
         ein Mehrfaches) einmal LU-faktorisiert — das 3D-Modell ist damit
@@ -9457,10 +9498,8 @@ class MicrophoneCapsule:
                 rhs_k[dof[kn]] = rhs[kn]
                 x = self._lu_solve_3d(S, rhs_k)[dof[:N_tot]]
             V_verlust = np.zeros(3)
-            misch = self._schall_vorn_3d(float(om), n_poly)
-            if last is None:
-                w_feld = x @ misch
-            else:
+            w_feld = x[off_w:off_w + n_mem * NM]
+            if last is not None:
                 if arch != "dual_diaphragm":
                     # Druckfeld-Größen am Knoten: vor der Kopplung, dort
                     # sieht die Membran nur den Knotendruck
@@ -9476,12 +9515,13 @@ class MicrophoneCapsule:
                              (off_n + 1, 1.0, Z_ext_r))
                     fluss_v = None
                 x, V_verlust, q_last, w_feld = self._strahlung_koppeln_3d(
-                    last, x, om, phi_m, rhs_w, off_w, n_poly, enden, fluss_v,
-                    misch)
-            # Auslenkung im ganzen Feld: das Maximum liegt örtlich, bei
-            # großen Löchern weit über dem Mittel über den Umfang
-            # (Gegenprobe 89). Vorzeichen: nach hinten positiv, wie w_outs.
-            w_feld = -w_feld[off_w:off_w + n_mem * NM].reshape(n_mem, NM)
+                    last, x, om, phi_m, rhs_w, off_w, n_poly, enden, fluss_v)
+            # Auslenkung im ganzen Feld (ohne die Ausgangskraft): das
+            # Maximum liegt örtlich, bei großen Löchern weit über dem
+            # Mittel über den Umfang (Gegenprobe 89). Vorzeichen: nach
+            # hinten positiv, wie w_outs.
+            w_feld = -np.delete(w_feld, 2, axis=1).reshape(n_mem, NM, -1)
+            schall = self._schall_vorn_3d(om, n_poly, einzeln=True)[0]
             # Antwort auf den Außendruck φ_m aus der Reziprozität: der Fluss
             # q_m, den die Ausgangskraft bei φ_m erzeugt, über jω
             # (Gegenprobe 88)
@@ -9492,9 +9532,10 @@ class MicrophoneCapsule:
                            np.arange(n_mem) * (n_poly + 1)) / (1j * om)),
                    "verlust": tuple(complex(v) for v in np.add(
                        self._verlustbilanz_3d(S, x[:, 2], om), V_verlust)),
-                   "auslenkung": tuple(complex(v) for v in np.concatenate(
-                       [w_feld @ rhs_w / self.S_mem,
-                        np.max(np.abs(w_feld), axis=1)]))}
+                   "mittel": tuple(complex(v) for v in np.ravel(
+                       np.einsum("k,mkj->mj", rhs_w, w_feld) / self.S_mem)),
+                   "groesster": tuple(complex(v) for v in np.max(
+                       np.abs(w_feld @ schall), axis=1))}
             verlust[fidx] = _verluste_3d(neu)
             if want_forms:
                 formen.append(_formen_3d(neu))
@@ -9548,7 +9589,7 @@ class MicrophoneCapsule:
         if want_loss:
             return verlust
         if want_disp:
-            return np.array(auslenkung)
+            return tuple(np.array(v) for v in zip(*auslenkung))
         if want_forms:
             return Xf, Xr, np.array(formen)
         if want_node:
@@ -11367,11 +11408,10 @@ class MicrophoneCapsule:
           Betrag des Felds w(r, φ): über einem Loch bremst kein Spaltfilm,
           dort schwingt die Membran örtlich weiter aus als daneben (K67:
           über 10 kHz das 1,5- bis 3,5-Fache des größten Mittels über den
-          Umfang). 1D/2D
-          kennen nur den Volumenfluss; dort ist er eine SCHÄTZUNG mit der
-          Form der Grundmode (``max_estimated``). An interpolierten
-          3D-Frequenzen (interpolation_3d) ist er NaN, das Flächenmittel
-          nicht (s. _auslenkung_anpassen).
+          Umfang). 1D/2D kennen nur den Volumenfluss; dort ist er eine
+          SCHÄTZUNG mit der Form der Grundmode (``max_estimated``). An
+          interpolierten 3D-Frequenzen (interpolation_3d) ist er NaN, das
+          Flächenmittel nicht (s. _auslenkung_anpassen).
 
         Rückgabe: dict mit 'frequency_hz', 'front_max_m_pa',
         'front_mean_m_pa', 'rear_max_m_pa' und 'rear_mean_m_pa' (None ohne
@@ -11385,11 +11425,13 @@ class MicrophoneCapsule:
                "rear_mean_m_pa": None,
                "max_estimated": self.squeeze_model != "3d"}
         if self.squeeze_model == "3d":
-            W = np.abs(self._solve_3d(omega, want_disp=True)).T
-            n = W.shape[0] // 2
-            aus["front_mean_m_pa"], aus["front_max_m_pa"] = W[0], W[n]
-            if n == 2:
-                aus["rear_mean_m_pa"], aus["rear_max_m_pa"] = W[1], W[3]
+            W, g = self._solve_3d(omega, want_disp=True)
+            n_mem = g.shape[1]
+            schall = self._schall_vorn_3d(omega, (W.shape[2] - 2) // n_mem)
+            W = np.abs(np.einsum("imj,ij->im", W, schall))
+            for q, seite in enumerate(("front", "rear")[:n_mem]):
+                aus[f"{seite}_mean_m_pa"] = W[:, q]
+                aus[f"{seite}_max_m_pa"] = g[:, q]
             return aus
         if sensitivity is not None and self._theta:
             v_disp = np.abs(sensitivity) / abs(self._theta)

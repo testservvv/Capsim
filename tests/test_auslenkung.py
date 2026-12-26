@@ -8,6 +8,7 @@ import pytest
 
 import microphone_capsule as M
 from microphone_capsule import MicrophoneCapsule
+from test_schallverteilung import ZWEI
 from test_strahlungslast import DICHT, EX, K67, OFFEN, _bau
 
 pytest.importorskip("scipy")
@@ -119,14 +120,14 @@ def test_gp89c_modelle_und_gitter():
         m.append(k.membrane_displacement(f)["front_mean_m_pa"])
     assert np.max(np.abs(np.array(m) / m[2] - 1.0)) < 0.06, m
     with open(V.DATEI) as fh:
-        L = V._dekodieren(json.load(fh)["loesungen_3d"])
-    om = np.array(sorted(L))
-    om = om[[int(np.argmin(np.abs(om - 2.0 * np.pi * x)))
-             for x in (100.0, 1000.0, 8000.0, 16000.0)]]
-    fein = np.abs([M._auslenkung_3d(L[float(o)]) for o in om]).T
-    d = k.membrane_displacement(om / (2.0 * np.pi))
-    grob = np.array([d[q] for q in ("front_mean_m_pa", "rear_mean_m_pa",
-                                    "front_max_m_pa", "rear_max_m_pa")])
+        L = V._dekodieren(json.load(fh)["ergebnis"])["disp"]
+    q = [int(np.argmin(np.abs(L["frequency_hz"] - x)))
+         for x in (100.0, 1000.0, 8000.0, 16000.0)]
+    d = k.membrane_displacement(L["frequency_hz"][q])
+    namen = ("front_mean_m_pa", "rear_mean_m_pa",
+             "front_max_m_pa", "rear_max_m_pa")
+    fein = np.array([L[x][q] for x in namen])
+    grob = np.array([d[x] for x in namen])
     assert np.max(np.abs(20.0 * np.log10(grob / fein))) < 0.5, grob / fein
 
     # örtliches Maximum gegen das größte Mittel über den Umfang
@@ -135,12 +136,13 @@ def test_gp89c_modelle_und_gitter():
 
     class Ring(MicrophoneCapsule):
         def _strahlung_koppeln_3d(self, last, x, om, phi_m, A_w, off_w,
-                                  *rest):
-            aus = orig(self, last, x, om, phi_m, A_w, off_w, *rest)
+                                  n_poly, *rest):
+            aus = orig(self, last, x, om, phi_m, A_w, off_w, n_poly, *rest)
             g = self._g3d
-            ringe.append(np.max(np.abs(np.mean(
-                aus[3][off_w:off_w + g["NM"]].reshape(-1, g["Np"]),
-                axis=1))))
+            w = (np.delete(aus[3], 2, axis=1)[:g["NM"]]
+                 @ self._schall_vorn_3d(om, n_poly, einzeln=True)[0])
+            ringe.append(np.max(np.abs(np.mean(w.reshape(-1, g["Np"]),
+                                               axis=1))))
             return aus
     k = _bau(dict(A._capsule_kwargs(p), squeeze_model="3d",
                   grid_3d="coarse"), Ring)
@@ -171,7 +173,9 @@ def test_gp89d_kette_ohne_vorspannung():
     assert k3._lu_3d_count == n
 
 
-def test_gp89e_interpolation_und_speicher():
+@pytest.mark.parametrize("kw", [DICHT, ZWEI],
+                         ids=["einzeln", "zwei Backplates"])
+def test_gp89e_interpolation_und_speicher(kw):
     """e) Interpolation: das Flächenmittel (linear im Feld) wie die
     Übertragungen; der größte Wert bleibt an interpolierten Frequenzen
     offen (er hat im Hochton schmale örtliche Spitzen, die keine
@@ -179,18 +183,23 @@ def test_gp89e_interpolation_und_speicher():
     da. Ein Speichereintrag ohne Auslenkung wird neu gerechnet."""
     f = np.unique(np.r_[np.geomspace(100.0, 20000.0, 120), 1000.0])
     om = 2.0 * np.pi * f
-    k = _bau(DICHT, squeeze_model="3d")
+    k = _bau(kw, squeeze_model="3d")
     b = k.interpolation_3d(f)
     assert b["erreicht"] and b["gerechnet"] < 80, b
     gerechnet = set(k.loesungen_3d())
     offen = np.array([x for x in om if float(x) not in gerechnet])[::7]
     n = k._lu_3d_count
-    R = k._solve_3d(offen, want_disp=True)
+    R, g = k._solve_3d(offen, want_disp=True)
+    r = k.membrane_displacement(offen / (2.0 * np.pi))["front_mean_m_pa"]
     assert k._lu_3d_count == n, "interpoliert, nicht gelöst"
-    frisch = _bau(DICHT, squeeze_model="3d")
-    W = frisch._solve_3d(offen, want_disp=True)
-    assert np.max(np.abs(R[:, 0] - W[:, 0]) / np.abs(W[:, 1])) < 1e-3
-    assert np.all(np.isnan(R[:, 1]))
+    frisch = _bau(kw, squeeze_model="3d")
+    W, _ = frisch._solve_3d(offen, want_disp=True)
+    w = frisch.membrane_displacement(offen / (2.0 * np.pi))[
+        "front_mean_m_pa"]
+    abw = max(np.max(np.abs(R - W) / np.abs(W[:, :1, :1])),
+              np.max(np.abs(r / w - 1.0)))
+    assert abw < k._INTERPOL_TOL, abw
+    assert np.all(np.isnan(g))
     d = k.membrane_displacement(f)
     da = np.array([float(x) in gerechnet for x in om])
     assert np.array_equal(np.isfinite(d["front_max_m_pa"]), da)
@@ -199,18 +208,45 @@ def test_gp89e_interpolation_und_speicher():
     # alter Eintrag ohne Auslenkung
     o = float(offen[0])
     eintrag = dict(frisch.loesungen_3d()[o])
-    soll = eintrag.pop("auslenkung")
-    alt = _bau(DICHT, squeeze_model="3d")
+    soll = eintrag.pop("mittel")
+    assert len(eintrag.pop("groesster")) == 1
+    alt = _bau(kw, squeeze_model="3d")
     alt.loesungen_3d_einsetzen({o: eintrag})
     alt._solve_3d(offen[:1])
     assert getattr(alt, "_lu_3d_count", 0) == 0
-    assert np.allclose(alt._solve_3d(offen[:1], want_disp=True)[0], soll,
-                       rtol=1e-9)
+    assert np.allclose(np.ravel(alt._solve_3d(
+        offen[:1], want_disp=True)[0]), soll, rtol=1e-9)
     assert alt._lu_3d_count == 1
 
 
-def test_gp89f_app():
-    """f) App: Kennwert neben der Empfindlichkeit, Kurve, CSV-Spalten; in
+def test_gp89f_vorgeschichte():
+    """f) Der Schalleinfall, den die 3D-Lösung für die Auslenkung einzeln
+    rechnet, ändert den Frequenzgang nicht: der liest die Beugung weiter
+    aus ihrer Interpolation (Gegenprobe 84), auch wenn vorher schon eine
+    Kapsel mit demselben Kopf gerechnet wurde. Lag er im selben Speicher,
+    wich eine zweite gleiche Kapsel um 1e-7 dB von der ersten ab."""
+    f = np.geomspace(150.0, 19000.0, 10)
+    om = 2.0 * np.pi * f
+    k = _bau(OFFEN, squeeze_model="3d", bem_interpolation=True)
+    k.beugung_vorbereiten(np.geomspace(20.0, 20000.0, 200))
+    _, rand = k._bem_bereit()
+    vorher = {s for s in rand if s[1] == 0.0}
+    H = k.transfer_function(f)
+    d = k.membrane_displacement(f)
+    assert all((float(o), "vorn") in rand for o in om)
+    assert {s for s in rand if s[1] == 0.0} == vorher
+    k2 = _bau(OFFEN, squeeze_model="3d", bem_interpolation=True)
+    d2 = k2.membrane_displacement(f)
+    assert np.max(np.abs(k2.transfer_function(f) / H - 1.0)) < 1e-12
+    for q in ("front_max_m_pa", "front_mean_m_pa"):
+        assert np.allclose(d[q], d2[q], rtol=1e-12)
+    # einzeln gelöst und aus der Interpolation: derselbe Einfall
+    a, b = (k._schall_vorn_3d(om, 5, einzeln=e) for e in (True, False))
+    assert np.max(np.abs(a - b)) < 1e-5 * np.max(np.abs(a))
+
+
+def test_gp89g_app():
+    """g) App: Kennwert neben der Empfindlichkeit, Kurve, CSV-Spalten; in
     1D/2D ist der Größtwert als Schätzung gekennzeichnet."""
     import app as A
     from streamlit.testing.v1 import AppTest

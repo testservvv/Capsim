@@ -4209,6 +4209,14 @@ Grundmode.
 viele Frequenzen wie vorher (97 von 406) und rund 4 % mehr Zeit; ohne
 Interpolation kommt keine Feldlösung hinzu.
 
+**Zwei Backplates, berichtigt.** Vor einer Frontplatte zählt nur das
+Flächenmittel, es gibt also keine Druckformen. Die Interpolation legte
+diese leere Liste als „fehlt“ ab, und der Löser rechnete danach jede
+interpolierte Frequenz doch noch einzeln, obwohl die App eine gelungene
+Interpolation meldete. Jetzt bleibt leer leer; nur ein Eintrag ganz ohne
+diese Größe wird neu gerechnet. Die Ergebnisse waren richtig, nur die
+Zeitersparnis fehlte. Die anderen Bauformen sind bitgleich.
+
 **Geprüft (Gegenprobe 88):** a) Reziprozität der ganzen Kapsel: das
 Integral des Richtdiagramms über alle Richtungen ist die Leistung, die
 sie am Ausgang angetrieben abstrahlt, an drei Bauformen auf 10⁻³ (mit dem
@@ -4217,7 +4225,9 @@ direkt gerechnete mit dem Außendruck als rechter Seite, auf 10⁻⁹; c) im
 Tiefton keine Änderung, sechs gegen acht Polynome unter 0,1 dB; d)
 Grinnips Messung; e) alle Auswertungen rechnen dasselbe, `modal_source`
 wirkt nicht zusätzlich, Kugelmodell bitgleich; f) Interpolation; g) U 87
-Ai.
+Ai; h) zwei Backplates, dicht und offen: nach der Interpolation löst
+weder der Winkelgang noch das Rauschen auf dem Plan eine Frequenz, und die
+Werte liegen innerhalb ihrer Grenze an einzeln gerechneten.
 
 ### Membranauslenkung je Pascal (Gegenprobe 89)
 
@@ -4246,12 +4256,20 @@ Die statische Durchbiegung durch die Vorspannung kommt dazu
 
 Die B&K 4134 bewegt sich in der Mitte um 1,6 nm/Pa (1 kHz).
 
-**Rechenweg in 3D.** Je Frequenz eine weitere Kombination der schon
-gerechneten Lösungen (`_schall_vorn_3d`), keine neue Zerlegung; gespeichert
-werden Mittel und größter Betrag je Membran, nicht das Feld.
+**Rechenweg in 3D.** Die Auslenkung ist eine Kombination der schon
+gerechneten Lösungen (Druck vorn, Druck hinten, Druckformen) mit den
+Drücken des Schalls von vorn (`_schall_vorn_3d`), ohne neue Zerlegung.
+Gespeichert werden je Membran das Flächenmittel jeder dieser Lösungen und
+der größte Betrag der Summe, nicht das Feld. Den Schalleinfall für den
+größten Wert rechnet jede 3D-Lösung für sich und legt ihn getrennt ab: Im
+gemeinsamen Speicher der Beugung hätte ihn der Frequenzgang gefunden und
+wäre je nach Vorgeschichte um 10⁻⁷ dB anders ausgefallen.
 
-**Interpolation.** Das Flächenmittel geht mit in die rationale Anpassung
-ein (Grenze 10⁻³). Der größte Wert wird nicht interpoliert: Über etwa
+**Interpolation.** Die Flächenmittel der einzelnen Lösungen gehen mit in
+die rationale Anpassung ein (Grenze 10⁻³) und kosten an vier Prüfkapseln
+keine zusätzliche Frequenz. Die fertige Summe enthielte auch Beugung und
+Laufzeit um den Körper; sie brauchte 60 bis 76 statt 36 bis 52 von 100
+Frequenzen. Der größte Wert wird nicht interpoliert: Über etwa
 10 kHz hat er schmale örtliche Spitzen, die weder der Ausgang noch das
 Mittel zeigen. Versuche lagen zwischen den Stützstellen dort um 100 %
 und mehr daneben, auch mit dem ganzen Feld, und die Kontrollfrequenzen
@@ -4273,7 +4291,8 @@ Mittel, seine Spannung ist die Übertragung (10⁻⁹), und das Mittel folgt
 aus der Reziprozität; c) 1D, 2D und 3D im Tiefton gleich, grobes gegen
 feines Gitter unter 0,5 dB, örtliches Maximum über dem Mittel des
 Umfangs; d) ohne Vorspannung endlich, in 3D ohne weitere Lösung; e)
-Interpolation und Speicher; f) die App.
+Interpolation und Speicher; f) der Frequenzgang hängt nicht davon ab, was
+vorher gerechnet wurde; g) die App.
 
 ## Verlustmechanismen (vollständig erfasst)
 
