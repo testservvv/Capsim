@@ -1327,7 +1327,9 @@ def _verluste_3d(eintrag):
 
 def _formen_3d(eintrag):
     """Antworten auf die Druckformen φ_1, φ_2, … je Membran eines Speicher-
-    eintrags (Gegenprobe 88) oder None (Eintrag ohne sie)."""
+    eintrags (Gegenprobe 88) oder None (Eintrag ohne sie). LEER ist nicht
+    None: vor einer Frontplatte (zwei Backplates) zählt nur das Flächen-
+    mittel, es gibt keine Druckformen, und der Eintrag ist vollständig."""
     v = eintrag.get("formen")
     return None if v is None else np.array(v, dtype=complex)
 
@@ -8340,7 +8342,8 @@ class MicrophoneCapsule:
                 wahr_f = np.array([_formen_3d(loes[float(om[i])])
                                    for i in wahl])
                 fehler_f = float(np.max(np.abs(R_f[wahl] - wahr_f)
-                                        / np.abs(wahr[:, :1])))
+                                        / np.abs(wahr[:, :1]),
+                                        initial=0.0))   # auch ohne Formen
                 gemessen_f.append(fehler_f if np.isfinite(fehler_f)
                                   else np.inf)
             if fortschritt is not None:
@@ -8397,11 +8400,16 @@ class MicrophoneCapsule:
         ganzen Plan, wie _verluste_anpassen; (None, None) ohne sie. Bezug
         des Fehlers ist die Antwort X_f auf gleichförmigen Druck (erste
         Spalte von ``X`` und ihrer Anpassung ``R_x``): die hohen Formen
-        tragen wenig bei und gehen durch null."""
+        tragen wenig bei und gehen durch null. Gibt es keine Druckformen
+        (zwei Backplates), ist auch das Ergebnis leer, Form (n, 0), und
+        ohne Fehler; mit None löste _solve_3d jede Frequenz neu."""
         V = [_formen_3d(loes[float(om[i])]) for i in idx]
-        if any(v is None or v.size == 0 for v in V):
+        if any(v is None for v in V):
             return None, None
-        R, K = _aaa_mit_leitspalten(z, idx, X, np.array(V))
+        V = np.array(V)
+        if V.shape[1] == 0:
+            return np.zeros((z.size, 0), dtype=complex), np.zeros(z.size)
+        R, K = _aaa_mit_leitspalten(z, idx, X, V)
         with np.errstate(divide="ignore", invalid="ignore"):
             e = np.max(np.abs(R - K), axis=1) / np.abs(R_x[:, 0])
         e = np.where(np.isfinite(e), e, np.inf)

@@ -4209,6 +4209,14 @@ Grundmode.
 viele Frequenzen wie vorher (97 von 406) und rund 4 % mehr Zeit; ohne
 Interpolation kommt keine Feldlösung hinzu.
 
+**Zwei Backplates, berichtigt.** Vor einer Frontplatte zählt nur das
+Flächenmittel, es gibt also keine Druckformen. Die Interpolation legte
+diese leere Liste als „fehlt“ ab, und der Löser rechnete danach jede
+interpolierte Frequenz doch noch einzeln, obwohl die App eine gelungene
+Interpolation meldete. Jetzt bleibt leer leer; nur ein Eintrag ganz ohne
+diese Größe wird neu gerechnet. Die Ergebnisse waren richtig, nur die
+Zeitersparnis fehlte. Die anderen Bauformen sind bitgleich.
+
 **Geprüft (Gegenprobe 88):** a) Reziprozität der ganzen Kapsel: das
 Integral des Richtdiagramms über alle Richtungen ist die Leistung, die
 sie am Ausgang angetrieben abstrahlt, an drei Bauformen auf 10⁻³ (mit dem
@@ -4217,7 +4225,9 @@ direkt gerechnete mit dem Außendruck als rechter Seite, auf 10⁻⁹; c) im
 Tiefton keine Änderung, sechs gegen acht Polynome unter 0,1 dB; d)
 Grinnips Messung; e) alle Auswertungen rechnen dasselbe, `modal_source`
 wirkt nicht zusätzlich, Kugelmodell bitgleich; f) Interpolation; g) U 87
-Ai.
+Ai; h) zwei Backplates, dicht und offen: nach der Interpolation löst
+weder der Winkelgang noch das Rauschen auf dem Plan eine Frequenz, und die
+Werte liegen innerhalb ihrer Grenze an einzeln gerechneten.
 
 ## Verlustmechanismen (vollständig erfasst)
 
