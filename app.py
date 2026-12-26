@@ -1616,7 +1616,15 @@ def compute_results(cache_key, capsule, progress=None):
         di["angles_deg"] = d1["angles_deg"]
         di["patterns"].update(d1["patterns"])
         _tick(1, tr("prog_di", f=fd))
-    sens_1k = float(abs(capsule.transfer_function(np.array([1000.0]))[0]))
+    h_1k = capsule.transfer_function(np.array([1000.0]))
+    sens_1k = float(abs(h_1k[0]))
+    # Membranauslenkung je Pascal (Gegenprobe 89): in 3D aus denselben
+    # Feldlösungen, sonst aus der schon gerechneten Übertragung
+    disp = capsule.membrane_displacement(f, sensitivity=H)
+    disp["bei_1k"] = {
+        k: float(v[0]) for k, v in capsule.membrane_displacement(
+            np.array([1000.0]), sensitivity=h_1k).items()
+        if k.endswith("_m_pa") and v is not None}
     delay = capsule.delay_diagnostics()
     # Eigenrauschen (thermisch-akustisch, FDT/Nyquist); in 3D aus den
     # Verlusten derselben Feldlösung (Gegenprobe 86)
@@ -1635,7 +1643,8 @@ def compute_results(cache_key, capsule, progress=None):
         noise = None
     _tick(1, tr("prog_noise"))
     result = {"fr": fr, "di": di, "aux": aux, "sens_1k": sens_1k,
-              "delay": delay, "noise": noise, "bem": capsule.bem_bericht}
+              "delay": delay, "noise": noise, "disp": disp,
+              "bem": capsule.bem_bericht}
     store[cache_key] = result
     while len(store) > _RESULTS_CACHE_MAX:
         store.pop(next(iter(store)))
@@ -1990,6 +1999,60 @@ def noise_figure(noise):
                      title_font=dict(color=INK_2), zeroline=False)
     fig.update_layout(hovermode="x unified", showlegend=False,
                       title=dict(text=tr("fig_noise_title"),
+                                 font=dict(color=INK, size=16)))
+    return _base_layout(fig, 420)
+
+
+# Größen aus MicrophoneCapsule.membrane_displacement in der Reihenfolge der
+# Anzeige
+_AUSLENKUNGEN = ("front_max_m_pa", "front_mean_m_pa",
+                 "rear_max_m_pa", "rear_mean_m_pa")
+
+
+def displacement_figure(disp, zwei_membranen):
+    """Membranauslenkung je Pascal über die Frequenz [nm/Pa]: größter Wert
+    durchgezogen, Flächenmittel gestrichelt; Farbe je Membran. Mit
+    interpolierten 3D-Frequenzen gibt es den größten Wert nur an den
+    gerechneten; sie sind dann als Punkte zu sehen (Gegenprobe 89)."""
+    f = disp["frequency_hz"]
+    fig = go.Figure()
+    for k in _AUSLENKUNGEN:
+        if disp[k] is None:
+            continue
+        vorn, groesst = k.startswith("front"), "_max_" in k
+        name = tr("name_disp_max" if groesst else "name_disp_mean")
+        if groesst and disp["max_estimated"]:
+            name = tr("name_disp_est")
+        if zwei_membranen:
+            name = tr("name_disp_front" if vorn else "name_disp_rear",
+                      s=name)
+        da = np.isfinite(disp[k])
+        fig.add_trace(go.Scatter(
+            x=f[da], y=disp[k][da] * 1e9, name=name,
+            mode="lines" if np.all(da) else "lines+markers",
+            marker=dict(size=5),
+            line=dict(color=SERIES[0 if vorn else 1], width=2,
+                      dash=None if groesst else "dash"),
+            hovertemplate="%{x:.0f} Hz · %{y:.3g} nm/Pa"))
+    fig.update_xaxes(type="log", gridcolor=GRID, griddash="dot",
+                     linecolor=AXIS, tickcolor=AXIS,
+                     tickfont=dict(color=MUTED), zeroline=False,
+                     tickvals=[10, 100, 1000, 10000],
+                     ticktext=["10", "100", "1k", "10k"],
+                     title_text=tr("fig_freq"),
+                     title_font=dict(color=INK_2))
+    marken = [m * 10.0 ** e for e in range(-4, 6) for m in (1, 2, 5)]
+    fig.update_yaxes(type="log", tickvals=marken,
+                     ticktext=[f"{m:g}" for m in marken],
+                     title_text=tr("fig_disp_axis"),
+                     gridcolor=GRID, griddash="dot", linecolor=AXIS,
+                     tickfont=dict(color=MUTED),
+                     title_font=dict(color=INK_2), zeroline=False)
+    fig.update_layout(hovermode="x unified",
+                      legend=dict(orientation="h", yanchor="top",
+                                  y=-0.22, xanchor="center", x=0.5,
+                                  font=dict(color=INK_2)),
+                      title=dict(text=tr("fig_disp_title"),
                                  font=dict(color=INK, size=16)))
     return _base_layout(fig, 420)
 
@@ -2525,6 +2588,7 @@ def _hauptbereich():
     fr, di, aux = _res["fr"], _res["di"], _res["aux"]
     sens_1k, delay = _res["sens_1k"], _res["delay"]
     noise = _res.get("noise")
+    disp = _res["disp"]
     summary_text = get_summary(_rechen_key, capsule, _lang())
 
     # ---------------------------------------------------------------------------
@@ -2654,9 +2718,17 @@ def _hauptbereich():
         st.warning(tr("warn_grid_capped", n=capsule._GRID_FINE_MAX,
                       c=capsule._g3d["cells_rm"], k=capsule._GRID_FINE_CELLS))
 
-    m1, m2, m3, m4 = st.columns(4)
+    m1, m5, m2, m3, m4 = st.columns(5)
     m1.metric(tr("met_sens"), f"{sens_1k * 1e3:.1f} mV/Pa",
               help=tr("help_met_sens", db=20 * np.log10(max(sens_1k, 1e-12))))
+    _d1k = disp["bei_1k"]
+    m5.metric(tr("met_disp"),
+              ("≈ " if disp["max_estimated"] else "")
+              + f"{_d1k['front_max_m_pa'] * 1e9:.3g} nm/Pa",
+              help=tr("help_met_disp",
+                      m=_d1k["front_mean_m_pa"] * 1e9,
+                      w0=capsule.w0_static * 1e6)
+              + (" " + tr("help_disp_est") if disp["max_estimated"] else ""))
     m2.metric(tr("met_fres"), f"{capsule.f_res:.0f} Hz",
               help=tr("help_met_fres", f=capsule.f_res_from_tension))
     m3.metric(tr("met_c0"), f"{capsule.C_elec_0 * 1e12:.1f} pF",
@@ -2742,6 +2814,14 @@ def _hauptbereich():
         else:
             st.info(tr("info_no_dr"))
 
+    # Membranauslenkung je Pascal über die Frequenz
+    st.plotly_chart(
+        displacement_figure(disp, capsule.architecture == "dual_diaphragm"),
+        width="stretch", config={"displayModeBar": False})
+    _da = np.isfinite(disp["front_max_m_pa"])
+    if not np.all(_da):
+        st.caption(tr("cap_disp_interpol", k=int(np.sum(_da))))
+
     # Eigenrauschen: äquivalente Eingangs-Rauschdichte über die Frequenz
     if noise is not None:
         st.plotly_chart(noise_figure(noise), width="stretch",
@@ -2773,6 +2853,12 @@ def _hauptbereich():
     if aux["D_r"] is not None:
         df_fr[tr("col_drmag")] = np.abs(aux["D_r"])
         df_fr[tr("col_drph")] = np.rad2deg(np.unwrap(np.angle(aux["D_r"])))
+    for _k, _name in (("front_max_m_pa", tr("col_disp_fmax")),
+                      ("front_mean_m_pa", tr("col_disp_fmean")),
+                      ("rear_max_m_pa", tr("col_disp_rmax")),
+                      ("rear_mean_m_pa", tr("col_disp_rmean"))):
+        if disp[_k] is not None:
+            df_fr[_name] = disp[_k] * 1e9
     df_di = pd.DataFrame({tr("col_angle"): di["angles_deg"]})
     for f, pat in sorted(di["patterns"].items()):
         tag = f"{f:.0f}hz"

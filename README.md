@@ -4219,6 +4219,62 @@ Grinnips Messung; e) alle Auswertungen rechnen dasselbe, `modal_source`
 wirkt nicht zusätzlich, Kugelmodell bitgleich; f) Interpolation; g) U 87
 Ai.
 
+### Membranauslenkung je Pascal (Gegenprobe 89)
+
+`membrane_displacement(f)` gibt die Bewegung der Membran um ihre Ruhelage
+bei Freifeldschall von vorn in m/Pa. Die App zeigt sie als Kennwert bei
+1 kHz neben der Empfindlichkeit, als Kurve in nm/Pa und in der CSV-Datei.
+Die statische Durchbiegung durch die Vorspannung kommt dazu
+(Voreinstellung 7,9 µm, im Hilfetext).
+
+- **Flächenmittel:** Volumenverschiebung durch Membranfläche, in 1D, 2D
+  und 3D aus der Lösung selbst.
+- **Größter Wert:** In 3D der größte Betrag im ganzen Feld. Über einem
+  Loch fehlt der Spaltfilm, dort schwingt die Membran weiter aus als
+  daneben: An der K67 ist er bei 1 kHz das 1,3-Fache, über 10 kHz das
+  1,5- bis 3,5-Fache des größten Mittels über den Umfang. 1D/2D kennen nur
+  den Volumenfluss und schätzen ihn mit der Form der Grundmode; die App
+  kennzeichnet ihn dort als Schätzung.
+- **Zweite Membran:** nur in 3D.
+
+| Voreinstellung (3D fein), nm/Pa | 50 Hz | 1 kHz | 4 kHz | 8 kHz | 12 kHz | 16 kHz |
+|---|---|---|---|---|---|---|
+| vorn, größter Wert | 20 | 22 | 28 | 43 | 65 | 65 |
+| vorn, Flächenmittel | 13 | 14 | 15 | 22 | 26 | 16 |
+| hinten, größter Wert | 7,6 | 4,3 | 12 | 24 | 31 | 24 |
+| hinten, Flächenmittel | 4,9 | 1,9 | 5,0 | 9,5 | 7,4 | 1,9 |
+
+Die B&K 4134 bewegt sich in der Mitte um 1,6 nm/Pa (1 kHz).
+
+**Rechenweg in 3D.** Je Frequenz eine weitere Kombination der schon
+gerechneten Lösungen (`_schall_vorn_3d`), keine neue Zerlegung; gespeichert
+werden Mittel und größter Betrag je Membran, nicht das Feld.
+
+**Interpolation.** Das Flächenmittel geht mit in die rationale Anpassung
+ein (Grenze 10⁻³). Der größte Wert wird nicht interpoliert: Über etwa
+10 kHz hat er schmale örtliche Spitzen, die weder der Ausgang noch das
+Mittel zeigen. Versuche lagen zwischen den Stützstellen dort um 100 %
+und mehr daneben, auch mit dem ganzen Feld, und die Kontrollfrequenzen
+bemerkten es nicht. Mit eingeschalteter Interpolation gibt es ihn deshalb
+nur an den gerechneten Frequenzen (Punkte in der Kurve, leere Felder in
+der CSV-Datei); 1 kHz wird immer gerechnet. Die Voreinstellung braucht
+damit 68 von 406 Frequenzen (vorher 97).
+
+**Grenzen.** Kleine Auslenkungen (lineares Modell) und Schall von vorn.
+Im Hochton hängt der größte Wert an örtlichen Eigenschwingungen und damit
+an der Dämpfung über einzelnen Löchern; gemessen ist er nicht. Das
+Flächenmittel steht über den Wandlerkoeffizienten fest mit der
+Empfindlichkeit in Beziehung und ist so gut geprüft wie sie.
+
+**Geprüft (Gegenprobe 89):** a) Tiefton gegen die exakte Lösung der
+gespannten Membran p·(a² − r²)/4T, frei und mit Mittenpfosten, auf 1 %;
+b) das Feld aus einzeln gekoppelten Druckformen gibt dasselbe Maximum und
+Mittel, seine Spannung ist die Übertragung (10⁻⁹), und das Mittel folgt
+aus der Reziprozität; c) 1D, 2D und 3D im Tiefton gleich, grobes gegen
+feines Gitter unter 0,5 dB, örtliches Maximum über dem Mittel des
+Umfangs; d) ohne Vorspannung endlich, in 3D ohne weitere Lösung; e)
+Interpolation und Speicher; f) die App.
+
 ## Verlustmechanismen (vollständig erfasst)
 
 Neben Zwikker–Kosten-Rohrreibung und Škvor-Spaltfilm rechnet das

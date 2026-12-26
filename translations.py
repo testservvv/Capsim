@@ -1818,6 +1818,32 @@ TR = {
               "capacitance)",
         "de": "{db:.1f} dB re 1 V/Pa (Leerlauf, ohne Streukapazität)",
     },
+    "met_disp": {
+        "en": "Membrane displacement @ 1 kHz",
+        "de": "Membranauslenkung @ 1 kHz",
+    },
+    "help_met_disp": {
+        "en": "Largest movement anywhere on the (front) membrane per "
+              "pascal of sound from the front; 1 Pa is 94 dB SPL. Area "
+              "mean: {m:.3g} nm/Pa. This is the movement around the rest "
+              "position; the static deflection caused by the bias "
+              "({w0:.1f} µm) is not included.",
+        "de": "Größte Bewegung irgendwo auf der (Front-)Membran je Pascal "
+              "Schall von vorn; 1 Pa sind 94 dB Schalldruckpegel. "
+              "Flächenmittel: {m:.3g} nm/Pa. Das ist die Bewegung um die "
+              "Ruhelage; die statische Durchbiegung durch die Vorspannung "
+              "({w0:.1f} µm) ist nicht enthalten.",
+    },
+    "help_disp_est": {
+        "en": "1D/2D compute only the area mean. The largest value is "
+              "estimated from the shape of the fundamental mode; the 3D "
+              "model computes it locally, also above the holes "
+              "(Gegenprobe 89).",
+        "de": "1D/2D berechnen nur das Flächenmittel. Der größte Wert ist "
+              "mit der Form der Grundmode geschätzt; das 3D-Modell "
+              "berechnet ihn örtlich, auch über den Löchern "
+              "(Gegenprobe 89).",
+    },
     "met_fres": {"en": "Membrane resonance", "de": "Membranresonanz"},
     "help_met_fres": {
         "en": "Consistency check from tension/bending stiffness: "
@@ -1993,6 +2019,33 @@ TR = {
     "noise_path_front": {"en": "Front", "de": "Front"},
     "noise_path_mem": {"en": "Membrane film", "de": "Membranfilm"},
     "noise_path_rear": {"en": "Rear path", "de": "Rückpfad"},
+    "fig_disp_title": {
+        "en": "Membrane displacement per pascal (sound from the front)",
+        "de": "Membranauslenkung je Pascal (Schall von vorn)",
+    },
+    "fig_disp_axis": {
+        "en": "Displacement [nm/Pa]",
+        "de": "Auslenkung [nm/Pa]",
+    },
+    "cap_disp_interpol": {
+        "en": "Largest value: only at the {k} computed frequencies (dots). "
+              "Above about 10 kHz it has narrow local peaks that cannot be "
+              "interpolated reliably. For every frequency, switch off "
+              "“Interpolate 3D frequencies”.",
+        "de": "Größter Wert: nur an den {k} gerechneten Frequenzen "
+              "(Punkte). Über etwa 10 kHz hat er schmale örtliche Spitzen, "
+              "die sich nicht verlässlich interpolieren lassen. Um ihn an "
+              "jeder Frequenz zu rechnen, „3D-Frequenzen interpolieren“ "
+              "ausschalten.",
+    },
+    "name_disp_max": {"en": "largest value", "de": "größter Wert"},
+    "name_disp_est": {
+        "en": "largest value (estimate)",
+        "de": "größter Wert (Schätzung)",
+    },
+    "name_disp_mean": {"en": "area mean", "de": "Flächenmittel"},
+    "name_disp_front": {"en": "Front: {s}", "de": "Vorn: {s}"},
+    "name_disp_rear": {"en": "Rear: {s}", "de": "Hinten: {s}"},
     "fig_noise_title": {
         "en": "Equivalent input noise density (self-noise)",
         "de": "Äquivalente Eingangs-Rauschdichte (Eigenrauschen)",
@@ -2252,6 +2305,22 @@ TR = {
     "col_l180": {"en": "level_180_rel0_db", "de": "pegel_180_rel0_db"},
     "col_drmag": {"en": "dr_magnitude", "de": "dr_betrag"},
     "col_drph": {"en": "dr_phase_deg", "de": "dr_phase_deg"},
+    "col_disp_fmax": {
+        "en": "displacement_front_max_nm_pa",
+        "de": "auslenkung_vorn_max_nm_pa",
+    },
+    "col_disp_fmean": {
+        "en": "displacement_front_mean_nm_pa",
+        "de": "auslenkung_vorn_mittel_nm_pa",
+    },
+    "col_disp_rmax": {
+        "en": "displacement_rear_max_nm_pa",
+        "de": "auslenkung_hinten_max_nm_pa",
+    },
+    "col_disp_rmean": {
+        "en": "displacement_rear_mean_nm_pa",
+        "de": "auslenkung_hinten_mittel_nm_pa",
+    },
     "col_angle": {"en": "angle_deg", "de": "winkel_deg"},
     "col_lvl_prefix": {"en": "level_db_", "de": "pegel_db_"},
     "col_lin_prefix": {"en": "linear_", "de": "linear_"},
